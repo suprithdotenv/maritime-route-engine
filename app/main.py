@@ -15,6 +15,7 @@ from app.api.routes import router
 from app.api.v1.router import router as v1_router
 from app.api.v1.environment import router as v1_environment_router
 from app.api.v1.vessels import router as v1_vessels_router
+from app.api.v1.voyages import router as v1_voyages_router
 from app.core.config import settings
 from app.db.base import get_database
 from app.geo.data_loader import data_loader
@@ -91,6 +92,7 @@ install_error_handlers(app)
 app.include_router(v1_router)
 app.include_router(v1_environment_router)
 app.include_router(v1_vessels_router)
+app.include_router(v1_voyages_router)
 # Legacy MVP routes, mounted at both root and /api prefix (kept for backward compatibility)
 app.include_router(router)
 app.include_router(router, prefix="/api")

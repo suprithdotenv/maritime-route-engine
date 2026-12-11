@@ -85,3 +85,53 @@ class VesselRow(Base):
     data_source: Mapped[str] = mapped_column(String(200), default="user-entered")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class VoyageRow(Base):
+    __tablename__ = "voyages"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(200))
+    vessel_id: Mapped[Optional[str]] = mapped_column(String(32), ForeignKey("vessels.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(30), default="draft")   # draft|pending_review|approved|rejected
+    current_version: Mapped[int] = mapped_column(default=0)
+    departure_time: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="anonymous")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class RouteVersionRow(Base):
+    """Immutable snapshot of the route geometry and its validation context."""
+    __tablename__ = "route_versions"
+    __table_args__ = (Index("ix_route_versions_voyage", "voyage_id", "version", unique=True),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    voyage_id: Mapped[str] = mapped_column(String(32), ForeignKey("voyages.id"))
+    version: Mapped[int] = mapped_column()
+    source_route_set_id: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    source_candidate_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    label: Mapped[str] = mapped_column(String(200))
+    coordinates: Mapped[list] = mapped_column(JSON)
+    distance_km: Mapped[float] = mapped_column(Float)
+    validation: Mapped[dict] = mapped_column(JSON)
+    constraint_fingerprint: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    engine_versions: Mapped[dict] = mapped_column(JSON)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(120), default="anonymous")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class VoyageEventRow(Base):
+    __tablename__ = "voyage_events"
+    __table_args__ = (Index("ix_voyage_events_voyage", "voyage_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    voyage_id: Mapped[str] = mapped_column(String(32), ForeignKey("voyages.id"))
+    event_type: Mapped[str] = mapped_column(String(30))   # created|version_added|submitted|approved|rejected
+    version: Mapped[Optional[int]] = mapped_column(nullable=True)
+    actor: Mapped[str] = mapped_column(String(120), default="anonymous")
+    comment: Mapped[str] = mapped_column(Text, default="")
+    details: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
