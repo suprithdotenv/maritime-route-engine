@@ -72,6 +72,36 @@ class CoarseRoute:
     edges: Dict[frozenset, float] = field(default_factory=dict)
 
 
+def remaining_route(route: List[LonLat], position: LonLat) -> Tuple[List[LonLat], float, int]:
+    """The part of `route` still ahead of `position`: starts at the point of `route` nearest `position`
+    (projection onto the nearest segment, local equirectangular approximation, antimeridian-aware).
+    Returns (remaining_coords, geodesic distance position→projection km, segment index)."""
+    import math
+    best = (float("inf"), 0, route[0])
+    for i, (a, b) in enumerate(zip(route, route[1:])):
+        k = math.cos(math.radians(position[1]))
+        def loc(p):
+            dx = ((p[0] - position[0] + 180.0) % 360.0) - 180.0
+            return dx * k, p[1] - position[1]
+        ax, ay = loc(a)
+        bx, by = loc(b)
+        vx, vy = bx - ax, by - ay
+        L = vx * vx + vy * vy
+        t = 0.0 if L == 0 else max(0.0, min(1.0, -(ax * vx + ay * vy) / L))
+        px, py = ax + t * vx, ay + t * vy
+        d = px * px + py * py
+        if d < best[0]:
+            lon = position[0] + (px / k if k > 1e-9 else 0.0)
+            lon = ((lon + 180.0) % 360.0) - 180.0
+            proj = a if t == 0.0 else (b if t == 1.0 else (lon, position[1] + py))
+            best = (d, i, proj)
+    _, i, proj = best
+    rem = [proj] + [p for p in route[i + 1:] if p != proj]
+    if len(rem) < 2:
+        rem = [proj, route[-1]] if proj != route[-1] else [route[-2], route[-1]]
+    return rem, geodesic_distance_km(position, proj), i
+
+
 class RouteEngine:
     def __init__(self, spatial=None, graph=None, refiner=None, validator=None):
         self.spatial = spatial or default_spatial_index
@@ -474,12 +504,18 @@ class RouteEngine:
                                        max_alternatives=max_alternatives)
         comparison: Dict[str, Any] = {"previous_route_provided": previous_route is not None}
         if previous_route is not None and len(previous_route) >= 2:
-            prev = [tuple(p) for p in previous_route]
+            full_prev = [tuple(p) for p in previous_route]
+            prev, off_route_km, seg_idx = remaining_route(full_prev, tuple(current_position))
             prev_report = self.validate(prev, constraints)
             prev_km = route_total_distance_km(prev)
             zone_hits = sorted({z for s in prev_report["invalid_segments"] for z in s.get("zone_ids", [])})
             comparison.update({
                 "previous_distance_km": round(prev_km, 2),
+                "previous_distance_basis": "remaining part of the previous route, from the point on it nearest "
+                                           "the current position",
+                "previous_full_distance_km": round(route_total_distance_km(full_prev), 2),
+                "current_position_off_route_km": round(off_route_km, 2),
+                "previous_route_resume_segment": seg_idx,
                 "previous_route_still_valid": prev_report["is_valid"],
                 "previous_route_violations": prev_report["invalid_segments"][:20],
                 "affected_zone_ids": zone_hits,

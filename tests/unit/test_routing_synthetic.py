@@ -199,3 +199,14 @@ def test_antimeridian_route_is_short():
     c = res["candidates"][0]
     assert c["distance_km"] < 1.1 * geodesic_distance_km((170.0, 0.5), (-170.0, 0.5))
     assert c["validation"]["is_valid"]
+
+
+def test_reroute_compares_remaining_route_only(world):
+    _, _, engine = world
+    base = engine.generate_candidates(ORIGIN, DEST, max_alternatives=1)["candidates"][0]
+    res = engine.reroute((10.0, 0.0), DEST, previous_route=base["coordinates"])
+    cmp_ = res["comparison"]
+    assert cmp_["previous_route_still_valid"] is True
+    assert abs(cmp_["previous_distance_km"] - geodesic_distance_km((10.0, 0.0), DEST)) < 30
+    assert cmp_["current_position_off_route_km"] < 60
+    assert abs(cmp_["candidates"][0]["added_distance_km"]) < 30
