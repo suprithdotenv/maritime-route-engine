@@ -268,45 +268,45 @@ Status values: TODO / IN_PROGRESS / BLOCKED / REVIEW / DONE. P = priority (P0 hi
 |---|---|---|---|---|---|---|
 | P1-AUD-1 | Repository audit + git remote verification | P0 | A0 | — | DONE | `CODEBASE_AUDIT.md` |
 | P1-ENV-1 | Local env: venv (py3.12), dataset download, graph build | P0 | A0 | — | IN_PROGRESS | Engine starts locally; counts recorded |
-| P1-GEO-1 | Per-request graph copy; remove shared mutation | P0 | A1 | AUD | TODO | Concurrent requests don't interfere (test) |
-| P1-GEO-2 | Validation **gate**: invalid → fallback to validated coarse path, else NO_FEASIBLE_ROUTE | P0 | A1 | GEO-1 | TODO | No `route_found:true` with invalid segments |
-| P1-GEO-3 | Honest snapping: no unchecked boundary fallback; snap distance reported | P0 | A1 | — | TODO | Snap result includes distance_km; failure explicit |
-| P1-GEO-4 | Vectorized point-in-water and edge sampling (same semantics) | P1 | A1 | — | TODO | Same results on fixtures; faster |
-| P1-GEO-5 | Exact segment coverage check in final validation | P0 | A1 | GEO-4 | TODO | Thin-land fixture caught that sampling misses |
-| P1-GEO-6 | Antimeridian edges + corridor-edge validation + graph manifest | P1 | A1 | GEO-4 | TODO | Trans-Pacific route found; stale cache rebuilt |
-| P1-GEO-7 | Constraint engine: polygon/circle zones, buffer, validity window | P0 | A1 | — | TODO | Unit tests on geometry and time windows |
-| P1-GEO-8 | Apply constraints in graph, refinement, smoothing, validation | P0 | A1 | GEO-1,7 | TODO | Zero zone violations; blocked-only path → no-route |
-| P1-GEO-9 | Mandatory waypoints (ordered legs, tolerance) | P0 | A1 | GEO-8 | TODO | Visits in order; tolerance reported |
-| P1-GEO-10 | Alternatives (pool + diversity, ≤ 3, honest fewer) | P0 | A1 | GEO-8 | TODO | Distinct routes with labels and explanations |
-| P1-GEO-11 | Reroute + route-change comparison | P1 | A1 | GEO-8,10 | TODO | Added distance, affected zones, reasons |
-| P1-GEO-12 | Chokepoint traversal by node attributes (not bbox) | P2 | A1 | GEO-1 | TODO | No Gibraltar false positive in the western Med |
-| P1-API-1 | `/api/v1` routers, error model, request IDs, versions in responses | P0 | A2 | GEO-* | TODO | OpenAPI documented; codes stable |
-| P1-API-2 | SQLAlchemy models + Alembic: zones, constraint_events, route_sets | P0 | A2 | — | TODO | `alembic upgrade head` works on SQLite |
-| P1-API-3 | Zone CRUD + audit events | P0 | A2 | API-2,GEO-7 | TODO | Create/list/update/deactivate/delete with events |
-| P1-API-4 | Port catalogue JSON with provenance + `/api/v1/ports` | P1 | A2 | — | TODO | Search by name/country |
-| P1-API-5 | Real `/health` readiness; tighten CORS; no exception text leak | P1 | A2 | — | TODO | Unhealthy when data/graph missing |
-| P1-FE-1 | API client + types for v1 | P0 | A5 | API-1 | TODO | Typed, real calls |
-| P1-FE-2 | Candidate comparison (≤ 3 routes, select, explanations, validation) | P0 | A5 | FE-1 | TODO | Works against the real backend |
-| P1-FE-3 | Exclusion zone drawing (polygon, circle) + list/toggle/delete | P0 | A5 | FE-1,API-3 | TODO | Zones persist and affect routing |
-| P1-FE-4 | Mandatory waypoint picking + ordering | P1 | A5 | FE-1 | TODO | Waypoints in request; shown on map |
-| P1-FE-5 | Reroute action + change comparison | P2 | A5 | FE-2 | TODO | Shows delta vs previous |
-| P1-QA-1 | Synthetic-geometry test suite (land, zones, no-route, waypoints, continuity) | P0 | A6 | GEO-* | TODO | < 30 s, green |
-| P1-QA-2 | Real-data regression (existing 17 tests + new passages) | P0 | A6 | ENV-1 | TODO | Green or documented data findings |
+| P1-GEO-1 | Per-request graph copy; remove shared mutation | P0 | A1 | AUD | DONE | Concurrent requests don't interfere (test) |
+| P1-GEO-2 | Validation **gate**: invalid → fallback to validated coarse path, else NO_FEASIBLE_ROUTE | P0 | A1 | GEO-1 | DONE | No `route_found:true` with invalid segments |
+| P1-GEO-3 | Honest snapping: no unchecked boundary fallback; snap distance reported | P0 | A1 | — | DONE | Snap result includes distance_km; failure explicit |
+| P1-GEO-4 | Vectorized point-in-water and edge sampling (same semantics) | P1 | A1 | — | DONE | Same results on fixtures; faster |
+| P1-GEO-5 | Exact segment coverage check in final validation | P0 | A1 | GEO-4 | DONE | Thin-land fixture caught that sampling misses |
+| P1-GEO-6 | Antimeridian edges + corridor-edge validation + graph manifest | P1 | A1 | GEO-4 | REVIEW | Trans-Pacific route found; stale cache rebuilt |
+| P1-GEO-7 | Constraint engine: polygon/circle zones, buffer, validity window | P0 | A1 | — | DONE | Unit tests on geometry and time windows |
+| P1-GEO-8 | Apply constraints in graph, refinement, smoothing, validation | P0 | A1 | GEO-1,7 | DONE | Zero zone violations; blocked-only path → no-route |
+| P1-GEO-9 | Mandatory waypoints (ordered legs, tolerance) | P0 | A1 | GEO-8 | DONE | Visits in order; tolerance reported |
+| P1-GEO-10 | Alternatives (pool + diversity, ≤ 3, honest fewer) | P0 | A1 | GEO-8 | DONE | Distinct routes with labels and explanations |
+| P1-GEO-11 | Reroute + route-change comparison | P1 | A1 | GEO-8,10 | DONE | Added distance, affected zones, reasons |
+| P1-GEO-12 | Chokepoint traversal by node attributes (not bbox) | P2 | A1 | GEO-1 | DONE | No Gibraltar false positive in the western Med |
+| P1-API-1 | `/api/v1` routers, error model, request IDs, versions in responses | P0 | A2 | GEO-* | DONE | OpenAPI documented; codes stable |
+| P1-API-2 | SQLAlchemy models + Alembic: zones, constraint_events, route_sets | P0 | A2 | — | DONE | `alembic upgrade head` works on SQLite |
+| P1-API-3 | Zone CRUD + audit events | P0 | A2 | API-2,GEO-7 | DONE | Create/list/update/deactivate/delete with events |
+| P1-API-4 | Port catalogue JSON with provenance + `/api/v1/ports` | P1 | A2 | — | DONE | Search by name/country |
+| P1-API-5 | Real `/health` readiness; tighten CORS; no exception text leak | P1 | A2 | — | DONE | Unhealthy when data/graph missing |
+| P1-FE-1 | API client + types for v1 | P0 | A5 | API-1 | IN_PROGRESS | Typed, real calls |
+| P1-FE-2 | Candidate comparison (≤ 3 routes, select, explanations, validation) | P0 | A5 | FE-1 | IN_PROGRESS | Works against the real backend |
+| P1-FE-3 | Exclusion zone drawing (polygon, circle) + list/toggle/delete | P0 | A5 | FE-1,API-3 | IN_PROGRESS | Zones persist and affect routing |
+| P1-FE-4 | Mandatory waypoint picking + ordering | P1 | A5 | FE-1 | IN_PROGRESS | Waypoints in request; shown on map |
+| P1-FE-5 | Reroute action + change comparison | P2 | A5 | FE-2 | IN_PROGRESS | Shows delta vs previous |
+| P1-QA-1 | Synthetic-geometry test suite (land, zones, no-route, waypoints, continuity) | P0 | A6 | GEO-* | DONE | < 30 s, green |
+| P1-QA-2 | Real-data regression (existing 17 tests + new passages) | P0 | A6 | ENV-1 | BLOCKED | Green or documented data findings |
 | P1-QA-3 | Independent review of the Phase-1 implementation | P0 | A6 | all | TODO | Findings resolved or logged |
 
 ### Phases 2–6 (task seeds; expand when the phase starts)
 | ID | Description | Phase | Pri | Owner | Deps | Status |
 |---|---|---|---|---|---|---|
-| P2-ENV-1 | Provider adapter interface + data model (provenance fields) | 2 | P0 | A3 | P1 done | TODO |
-| P2-ENV-2 | Open-Meteo marine/forecast adapter (timeouts, retries, quality flags) | 2 | P0 | A3 | ENV-1 | TODO |
-| P2-ENV-3 | Route time sampling (segment arrival times from speed) | 2 | P0 | A1/A3 | P1 | TODO |
-| P2-ENV-4 | Exposure summaries + gaps; API exposure | 2 | P1 | A3/A2 | ENV-2,3 | TODO |
+| P2-ENV-1 | Provider adapter interface + data model (provenance fields) | 2 | P0 | A3 | P1 done | DONE |
+| P2-ENV-2 | Open-Meteo marine/forecast adapter (timeouts, retries, quality flags) | 2 | P0 | A3 | ENV-1 | DONE |
+| P2-ENV-3 | Route time sampling (segment arrival times from speed) | 2 | P0 | A1/A3 | P1 | DONE |
+| P2-ENV-4 | Exposure summaries + gaps; API exposure | 2 | P1 | A3/A2 | ENV-2,3 | DONE |
 | P2-ENV-5 | Snapshot persistence for reproducibility | 2 | P1 | A2 | ENV-2 | TODO |
 | P2-ENV-6 | NOAA/ECMWF commercial-safe adapter evaluation | 2 | P2 | A3 | ENV-1 | TODO |
 | P2-FE-1 | Conditions along route + freshness badges | 2 | P1 | A5 | ENV-4 | TODO |
-| P3-VES-1 | Vessel registry API + UI | 3 | P0 | A2/A5 | P2 | TODO |
-| P3-PRED-1 | Baseline ETA (STW + currents → SOG) with interval | 3 | P0 | A4 | VES-1,P2 | TODO |
-| P3-PRED-2 | Baseline fuel/CO₂/cost with method versions | 3 | P0 | A4 | VES-1 | TODO |
+| P3-VES-1 | Vessel registry API + UI | 3 | P0 | A2/A5 | P2 | IN_PROGRESS |
+| P3-PRED-1 | Baseline ETA (STW + currents → SOG) with interval | 3 | P0 | A4 | VES-1,P2 | DONE |
+| P3-PRED-2 | Baseline fuel/CO₂/cost with method versions | 3 | P0 | A4 | VES-1 | REVIEW |
 | P3-GATE-1 | Vessel dimension gates on passages (authority-flagged) | 3 | P1 | A1 | VES-1 | TODO |
 | P3-DATA-1 | Voyage outcome data-collection schema | 3 | P1 | A4/A2 | VES-1 | TODO |
 | P4-RISK-1 | Official warning ingestion (source evaluation first) | 4 | P0 | A3 | P1 | TODO |
@@ -319,3 +319,12 @@ Status values: TODO / IN_PROGRESS / BLOCKED / REVIEW / DONE. P = priority (P0 hi
 | P6-FLEET-1 | Fleet dashboard + analytics | 6 | P1 | A5/A2 | P5 | TODO |
 | P6-OPS-1 | Docker/CI/backups/runbooks | 6 | P1 | A2 | — | TODO |
 | P6-LEG-1 | Licence review (tiles, data providers, ODbL) | 6 | P1 | A0 | — | TODO |
+
+
+### Status notes (2026-12-11)
+- **P1-GEO-6 REVIEW:** antimeridian edges and the manifest are verified on synthetic geometry. A real-data graph rebuild is pending the dataset download.
+- **P1-QA-2 BLOCKED:** waiting on the ~910 MB OSM dataset download (in progress).
+- **P2-ENV-2:** the Open-Meteo adapter ships **disabled by default** because the free tier is non-commercial only (see `docs/providers.md`).
+- **P3-PRED-2 REVIEW:** fuel is a cube law from the vessel's own reference point, and it abstains without one. No cost model yet (fuel prices need a source). No fuel interval until calibrated.
+- **P3-VES-1:** the API is done. The UI is not yet built.
+- See `IMPLEMENTATION_STATUS.md` for evidence.
