@@ -120,7 +120,21 @@ def build_zone_geometry(
             raise ConstraintError("Polygon has zero area.")
 
     if buffer_distance_km > 0:
+        # Reject buffers that would reach the antimeridian or the poles *before* projecting (QA-001):
+        # the AEQD round-trip wraps such outlines into invalid, globe-spanning polygons.
+        minx, miny, maxx, maxy = geom.bounds
+        lat_margin = buffer_distance_km / 110.5 + 0.05
+        top = min(89.9, max(abs(miny), abs(maxy)) + lat_margin)
+        lon_margin = buffer_distance_km / (111.32 * max(0.01, np.cos(np.radians(top)))) + 0.05
+        if top >= 89.0:
+            raise ConstraintError("Buffered zone would reach the pole; not supported.", code="UNSUPPORTED_GEOMETRY")
+        if minx - lon_margin <= -180.0 or maxx + lon_margin >= 180.0:
+            raise ConstraintError("Buffered zone would cross the antimeridian (±180°); split the zone in two.",
+                                  code="UNSUPPORTED_GEOMETRY")
         geom = buffer_km(geom, buffer_distance_km)
+        bx0, _, bx1, by1 = geom.bounds
+        if not geom.is_valid or bx1 - bx0 > 180.0 or abs(by1) > 89.5:
+            raise ConstraintError("Buffered zone geometry is invalid.", code="UNSUPPORTED_GEOMETRY")
     return geom
 
 
@@ -150,6 +164,13 @@ class ExclusionZone:
             return False
         return True
 
+    def overlaps(self, start: datetime, end: datetime) -> bool:
+        """Active and in force at any instant of [start, end)."""
+        if not self.active:
+            return False
+        vf, vt = _utc(self.valid_from), _utc(self.valid_to)
+        return (vf is None or vf < _utc(end)) and (vt is None or vt > _utc(start))
+
     def to_summary(self) -> Dict[str, Any]:
         return {
             "id": self.id,
@@ -165,11 +186,15 @@ class ExclusionZone:
 class ConstraintSet:
     """The set of zones effective at a given time, with fast spatial checks."""
 
-    def __init__(self, zones: Iterable[ExclusionZone] = (), at_time: Optional[datetime] = None):
+    def __init__(self, zones: Iterable[ExclusionZone] = (), at_time: Optional[datetime] = None,
+                 window: Optional[Tuple[datetime, datetime]] = None):
+        """Zones effective at `at_time` or, if `window` is given, at any time within [start, end)."""
         self.at_time = _utc(at_time) or datetime.now(timezone.utc)
+        self.window = (_utc(window[0]), _utc(window[1])) if window else None
         all_zones = list(zones)
-        self.ignored = [z for z in all_zones if not z.is_effective(self.at_time)]
-        self.zones: List[ExclusionZone] = [z for z in all_zones if z.is_effective(self.at_time)]
+        eff = (lambda z: z.overlaps(*self.window)) if self.window else (lambda z: z.is_effective(self.at_time))
+        self.ignored = [z for z in all_zones if not eff(z)]
+        self.zones: List[ExclusionZone] = [z for z in all_zones if eff(z)]
         self._geoms = np.asarray([z.geometry for z in self.zones], dtype=object)
         if len(self._geoms):
             shapely.prepare(self._geoms)
@@ -226,6 +251,7 @@ class ConstraintSet:
     def summary(self) -> Dict[str, Any]:
         return {
             "evaluated_at": self.at_time.isoformat(),
+            "evaluated_window": [t.isoformat() for t in self.window] if self.window else None,
             "applied_zones": [z.to_summary() for z in self.zones],
             "ignored_zones": [
                 {**z.to_summary(), "ignored_reason": "inactive" if not z.active else "outside validity window"}

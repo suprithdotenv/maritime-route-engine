@@ -65,9 +65,17 @@ def get_health():
     )
 
 
+def _require_ready():
+    eng = routing_service.engine
+    if not (eng.spatial.is_ready and eng.graph.is_loaded):
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Routing engine is still loading. Retry shortly.")
+
+
 @router.post("/route", response_model=RouteResponse)
 def calculate_route(request: RouteRequest):
     """Compute the shortest maritime route between origin and destination."""
+    _require_ready()
     try:
         origin_pt = (request.origin.lon, request.origin.lat)
         dest_pt = (request.destination.lon, request.destination.lat)
@@ -95,6 +103,7 @@ def calculate_route(request: RouteRequest):
 @router.post("/route/debug", response_model=RouteDebugResponse)
 def calculate_route_debug(request: RouteRequest):
     """Compute maritime route and return comprehensive diagnostic development data."""
+    _require_ready()
     try:
         origin_pt = (request.origin.lon, request.origin.lat)
         dest_pt = (request.destination.lon, request.destination.lat)

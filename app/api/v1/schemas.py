@@ -2,9 +2,23 @@
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from typing_extensions import Annotated
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.config import settings
+
+
+FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
+
+
+def _check_pair(v):
+    if not (-180.0 <= v[0] <= 180.0 and -90.0 <= v[1] <= 90.0):
+        raise ValueError("Coordinate must be [lon, lat] with lon in [-180, 180] and lat in [-90, 90].")
+    return v
+
+
+LonLatPair = Annotated[List[FiniteFloat], Field(min_length=2, max_length=2), AfterValidator(_check_pair)]
 
 
 class LonLat(BaseModel):
@@ -127,23 +141,15 @@ class CandidatesRequest(BaseModel):
 
 
 class ValidateRequest(BaseModel):
-    coordinates: List[List[float]] = Field(..., min_length=2, max_length=settings.max_validate_points)
+    coordinates: List[LonLatPair] = Field(..., min_length=2, max_length=settings.max_validate_points)
     constraints: ConstraintSelection = Field(default_factory=ConstraintSelection)
-
-    @field_validator("coordinates")
-    @classmethod
-    def _pairs(cls, v):
-        for c in v:
-            if len(c) != 2:
-                raise ValueError("Each coordinate must be [lon, lat].")
-        return v
 
 
 class RerouteRequest(BaseModel):
     current_position: LonLat
     destination: LonLat
     waypoints: List[LonLat] = Field(default_factory=list, max_length=settings.max_waypoints)
-    previous_route: Optional[List[List[float]]] = Field(default=None, max_length=settings.max_validate_points,
+    previous_route: Optional[List[LonLatPair]] = Field(min_length=2, default=None, max_length=settings.max_validate_points,
                                                         description="Remaining previous route geometry")
     previous_route_set_id: Optional[str] = None
     previous_candidate_id: Optional[str] = None

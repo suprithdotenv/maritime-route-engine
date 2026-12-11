@@ -20,7 +20,9 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import networkx as nx
 
-from app.geo.geometry import geodesic_distance_km, route_total_distance_km, crosses_antimeridian
+from app.geo.geometry import (
+    geodesic_distance_km, route_total_distance_km, crosses_antimeridian, densify_geodesic_polyline,
+)
 from app.geo.spatial_index import spatial_index as default_spatial_index
 from app.routing.chokepoints import CHOKEPOINTS, check_for_chokepoint_limitation
 from app.routing.constraints import ConstraintSet
@@ -48,6 +50,8 @@ DATA_LIMITATIONS = [
 DIRECT_LOS_MAX_KM = 400.0
 PENALTY_STRETCH_LIMIT = 1.5      # penalty-based alternatives must be <= 1.5x the shortest distance
 MAX_SHARED_FRACTION = 0.6        # candidates sharing > 60% of their coarse length are "the same route"
+MAX_REPAIR_ITERATIONS = 12       # coarse search repeats after removing edges that fail the exact check
+OUTPUT_DENSIFY_KM = 20.0         # published geometry: straight (planar) pieces <= 20 km follow the geodesic
 
 
 class RoutingFailure(Exception):
@@ -108,6 +112,7 @@ class RouteEngine:
         self.graph = graph or default_global_graph
         self.refiner = refiner or default_refiner
         self.validator = validator or default_validator
+        self._water_cache: Dict[frozenset, bool] = {}
 
     # ------------------------------------------------------------ metadata
     def versions(self) -> Dict[str, Any]:
@@ -154,36 +159,74 @@ class RouteEngine:
             return None
         return constraints.segment_ok
 
+    def _exact_water(self, u: LonLat, v: LonLat) -> bool:
+        """Exact water check, cached per undirected segment (water geometry is static per process)."""
+        key = frozenset((u, v))
+        hit = self._water_cache.get(key)
+        if hit is None:
+            hit = self.spatial.segment_in_water_exact(u, v)
+            if len(self._water_cache) < 500_000:
+                self._water_cache[key] = hit
+        return hit
+
+    def _segment_exactly_ok(self, u: LonLat, v: LonLat, constraints) -> bool:
+        if not self._exact_water(u, v):
+            return False
+        return constraints is None or constraints.is_empty or constraints.segment_ok(u, v)
+
     def _coarse_leg(self, G: nx.Graph, a: LonLat, b: LonLat, constraints, weight) -> Tuple[List[LonLat], float]:
+        """Shortest coarse path a→b whose every segment passes the EXACT water/zone check.
+
+        Graph edges are built with sampled checks; edges that fail the exact check are removed from this
+        request's graph and the search is repeated (QA-003), so thin land never produces a false no-route.
+        """
         seg_ok = self._segment_ok_fn(constraints)
         d = geodesic_distance_km(a, b)
-        if d < DIRECT_LOS_MAX_KM and self.spatial.is_edge_valid(a, b, max_step_km=15.0) and (seg_ok is None or seg_ok(a, b)):
+        if d < DIRECT_LOS_MAX_KM and self._segment_exactly_ok(a, b, constraints):
             return [a, b], d
-        pa = pb = None
-        try:
-            pa, ca = connect_point_to_graph(G, a, spatial=self.spatial, already_snapped=True, edge_ok=seg_ok)
-            pb, cb = connect_point_to_graph(G, b, spatial=self.spatial, already_snapped=True, edge_ok=seg_ok)
-            if not ca or not cb:
-                which = "start" if not ca else "end"
+        removed = 0
+        for _ in range(MAX_REPAIR_ITERATIONS):
+            pa = pb = None
+            try:
+                pa, ca = connect_point_to_graph(G, a, spatial=self.spatial, already_snapped=True, edge_ok=seg_ok)
+                pb, cb = connect_point_to_graph(G, b, spatial=self.spatial, already_snapped=True, edge_ok=seg_ok)
+                # Drop connectors that fail the exact check before searching
+                for p, conns in ((pa, ca), (pb, cb)):
+                    for n in list(conns):
+                        if not self._segment_exactly_ok(p, n, constraints):
+                            G.remove_edge(p, n)
+                            conns.remove(n)
+                if not ca or not cb:
+                    which = "start" if not ca else "end"
+                    raise RoutingFailure(
+                        "PORT_NOT_CONNECTABLE",
+                        f"The leg {which} point could not be connected to the ocean graph without crossing land "
+                        f"or an exclusion zone.",
+                        {"point": list(a if not ca else b)},
+                    )
+                path, dist = find_shortest_path(G, pa, pb, weight=weight)
+            finally:
+                for p in (pa, pb):
+                    if p is not None:
+                        disconnect_point_from_graph(G, p)
+            if not path or len(path) < 2:
                 raise RoutingFailure(
-                    "PORT_NOT_CONNECTABLE",
-                    f"The leg {which} point could not be connected to the ocean graph without crossing land "
-                    f"or an exclusion zone.",
-                    {"point": list(a if not ca else b)},
+                    "NO_FEASIBLE_ROUTE",
+                    "No navigable path exists between these points in the represented water geometry under the "
+                    "active constraints (the water bodies may be disconnected, or every passage is blocked).",
+                    {"from": list(a), "to": list(b), "edges_removed_by_exact_check": removed},
                 )
-            path, dist = find_shortest_path(G, pa, pb, weight=weight)
-        finally:
-            for p in (pa, pb):
-                if p is not None:
-                    disconnect_point_from_graph(G, p)
-        if not path or len(path) < 2:
-            raise RoutingFailure(
-                "NO_FEASIBLE_ROUTE",
-                "No navigable path exists between these points in the represented water geometry under the "
-                "active constraints (the water bodies may be disconnected, or every passage is blocked).",
-                {"from": list(a), "to": list(b)},
-            )
-        return [tuple(p) for p in path], dist
+            path = [tuple(p) for p in path]
+            bad = [(u, v) for u, v in zip(path, path[1:]) if not self._segment_exactly_ok(u, v, constraints)]
+            if not bad:
+                return path, dist
+            for u, v in bad:
+                if G.has_edge(u, v):          # connector edges vanish on disconnect; graph edges are removed
+                    G.remove_edge(u, v)
+                    removed += 1
+        raise RoutingFailure("NO_FEASIBLE_ROUTE",
+                             "No path passing exact segment validation was found within the repair budget.",
+                             {"from": list(a), "to": list(b), "edges_removed_by_exact_check": removed})
 
     def _coarse_route(self, G: nx.Graph, points: List[LonLat], constraints, weight="weight",
                       strategy="shortest", label="Shortest distance", method="astar_shortest") -> CoarseRoute:
@@ -262,6 +305,9 @@ class RouteEngine:
             legs_info.append({"leg": li + 1, "from": list(leg[0]), "to": list(leg[-1]),
                               "distance_km": round(route_total_distance_km(chosen), 2),
                               "geometry_source": source, "points": len(chosen)})
+        # Publish densified geometry so the polyline is safe under both geodesic and planar (GeoJSON /
+        # screen) readings (QA-002); the gate below validates exactly what is returned.
+        coords = densify_geodesic_polyline(coords, max_step_km=OUTPUT_DENSIFY_KM)
         # Whole-route gate (also catches issues at leg joints)
         final_report = self.validator.validate_route(coords, constraints=constraints, spatial=self.spatial)
         if not final_report["is_valid"]:

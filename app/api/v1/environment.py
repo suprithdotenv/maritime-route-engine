@@ -3,10 +3,11 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from app.api.errors import ApiError
 from app.api.v1.router import ERR, rate_limit
+from app.api.v1.schemas import LonLatPair
 from app.environment.models import VARIABLES
 from app.environment.service import EnvironmentService, environment_service
 
@@ -18,19 +19,12 @@ def get_environment() -> EnvironmentService:
 
 
 class RouteConditionsRequest(BaseModel):
-    coordinates: List[List[float]] = Field(..., min_length=2, max_length=20000)
+    coordinates: List[LonLatPair] = Field(..., min_length=2, max_length=20000)
     departure_time: datetime
     speed_kn: float = Field(..., gt=0, le=40)
     variables: Optional[List[str]] = None
     step_km: float = Field(default=100.0, ge=10, le=1000)
 
-    @field_validator("coordinates")
-    @classmethod
-    def _pairs(cls, v):
-        for c in v:
-            if len(c) != 2 or not (-180 <= c[0] <= 180 and -90 <= c[1] <= 90):
-                raise ValueError("Each coordinate must be [lon, lat] within WGS84 ranges.")
-        return v
 
 
 @router.get("/providers")
