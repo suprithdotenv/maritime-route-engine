@@ -1,0 +1,57 @@
+import type { LonLat, Position } from '../types';
+
+const R_KM = 6371.0088;
+const rad = (d: number) => (d * Math.PI) / 180;
+const deg = (r: number) => (r * 180) / Math.PI;
+
+export function haversineKm(a: Position, b: Position): number {
+  const dLat = rad(b[1] - a[1]);
+  const dLon = rad(b[0] - a[0]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[1])) * Math.cos(rad(b[1])) * Math.sin(dLon / 2) ** 2;
+  return 2 * R_KM * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Great-circle interpolation between two [lon, lat] points (antimeridian-safe). */
+function interpolate(a: Position, b: Position, f: number): Position {
+  const [l1, p1] = [rad(a[0]), rad(a[1])];
+  const [l2, p2] = [rad(b[0]), rad(b[1])];
+  const d = haversineKm(a, b) / R_KM;
+  if (d < 1e-12) return [a[0], a[1]];
+  const A = Math.sin((1 - f) * d) / Math.sin(d);
+  const B = Math.sin(f * d) / Math.sin(d);
+  const x = A * Math.cos(p1) * Math.cos(l1) + B * Math.cos(p2) * Math.cos(l2);
+  const y = A * Math.cos(p1) * Math.sin(l1) + B * Math.cos(p2) * Math.sin(l2);
+  const z = A * Math.sin(p1) + B * Math.sin(p2);
+  return [deg(Math.atan2(y, x)), deg(Math.atan2(z, Math.sqrt(x * x + y * y)))];
+}
+
+/** Point at `fraction` (0..1) of the route's geodesic length. */
+export function pointAlongRoute(coords: Position[], fraction: number): LonLat | null {
+  if (coords.length === 0) return null;
+  if (coords.length === 1) return { lon: coords[0][0], lat: coords[0][1] };
+  const seg = coords.slice(1).map((p, i) => haversineKm(coords[i], p));
+  const total = seg.reduce((s, d) => s + d, 0);
+  let target = Math.max(0, Math.min(1, fraction)) * total;
+  for (let i = 0; i < seg.length; i++) {
+    if (target <= seg[i] || i === seg.length - 1) {
+      const f = seg[i] > 0 ? Math.min(1, target / seg[i]) : 0;
+      const [lon, lat] = interpolate(coords[i], coords[i + 1], f);
+      return { lon: round4(lon), lat: round4(lat) };
+    }
+    target -= seg[i];
+  }
+  return null;
+}
+
+export const round4 = (v: number) => Math.round(v * 1e4) / 1e4;
+
+/** Normalise a longitude into [-180, 180]. */
+export function wrapLon(lon: number): number {
+  const w = ((((lon + 180) % 360) + 360) % 360) - 180;
+  return w === -180 && lon > 0 ? 180 : w;
+}
+
+export const fmtCoord = (p: LonLat | Position) => {
+  const [lon, lat] = Array.isArray(p) ? p : [p.lon, p.lat];
+  return `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(4)}°${lon >= 0 ? 'E' : 'W'}`;
+};
