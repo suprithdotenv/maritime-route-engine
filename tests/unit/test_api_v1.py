@@ -144,3 +144,37 @@ def test_vessel_and_evaluate(client):
     e2 = client.post("/api/v1/routes/evaluate", json={"route_set_id": base["route_set_id"], "vessel_id": v2["id"],
                                                       "departure_time": "2026-12-12T00:00:00Z"}).json()["evaluations"][0]
     assert e2["fuel"]["abstained"] and e2["fuel"]["value"] is None
+
+
+def test_voyage_approval_workflow_and_revalidation(client):
+    base = client.post("/api/v1/routes/candidates", json=_req(max_alternatives=1)).json()
+    v = client.post("/api/v1/voyages", json={"name": "V1", "route": {"route_set_id": base["route_set_id"]}},
+                    headers={"X-Actor": "planner"})
+    assert v.status_code == 201, v.text
+    vid = v.json()["id"]
+    assert v.json()["route_versions"][0]["validation"]["is_valid"]
+    assert client.post(f"/api/v1/voyages/{vid}/approve", json={}).json()["error"]["code"] == "INVALID_STATE"
+    assert client.post(f"/api/v1/voyages/{vid}/submit", json={}).json()["status"] == "pending_review"
+    r = client.post(f"/api/v1/voyages/{vid}/approve", json={"acknowledge_limitations": False})
+    assert r.json()["error"]["code"] == "ACKNOWLEDGEMENT_REQUIRED"
+
+    # a closure appears after submission → approval is refused
+    z = client.post("/api/v1/constraints/exclusion-zones",
+                    json={"name": "late closure", "kind": "circle", "center": [0, 0], "radius_km": 150}).json()
+    r = client.post(f"/api/v1/voyages/{vid}/approve", json={"acknowledge_limitations": True},
+                    headers={"X-Actor": "master"})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "ROUTE_NO_LONGER_VALID"
+
+    # reroute → new version → resubmit → approve
+    rr = client.post("/api/v1/routes/candidates", json=_req(max_alternatives=1)).json()
+    nv = client.post(f"/api/v1/voyages/{vid}/route-versions",
+                     json={"route_set_id": rr["route_set_id"], "reason": "avoid closure"}).json()
+    assert nv["current_version"] == 2 and nv["status"] == "draft"
+    client.post(f"/api/v1/voyages/{vid}/submit", json={}, headers={"X-Actor": "planner"})
+    ok = client.post(f"/api/v1/voyages/{vid}/approve", json={"acknowledge_limitations": True, "comment": "ok"},
+                     headers={"X-Actor": "master"}).json()
+    assert ok["status"] == "approved"
+    appr = [e for e in ok["events"] if e["event_type"] == "approved"][0]
+    assert appr["details"]["identity_verified"] is False and appr["version"] == 2
+    assert [rv["version"] for rv in ok["route_versions"]] == [1, 2]
+    client.delete(f"/api/v1/constraints/exclusion-zones/{z['id']}")
