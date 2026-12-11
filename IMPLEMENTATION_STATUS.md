@@ -29,6 +29,24 @@ Status words: **DONE** means it works and is covered by tests. **PARTIAL** means
 | P1-FE-1..5 | Planning workspace on the v1 API | IN_PROGRESS | Assigned to A5. |
 | P1-QA-1..3 | Independent QA and real-data regression | TODO | Waits for the dataset and the frontend. |
 
+## Phase 2: Environmental intelligence (foundation)
+| ID | Item | Status | Evidence / notes |
+|---|---|---|---|
+| P2-ENV-1 | Provider interface + `ConditionValue` with provenance and quality | DONE | `app/environment/models.py` |
+| P2-ENV-2 | Open-Meteo adapter (timeouts, retries, cache, null → missing) | DONE, disabled by default | Free tier is non-commercial only. Enable via `VOYAGEIQ_OPEN_METEO_MODE`. Tests use MockTransport. |
+| P2-ENV-3/4 | Route time sampling + summaries via `/api/v1/environment/route-conditions` | DONE | The constant-speed assumption is stated in the response. |
+| P2-ENV-5/6, P2-FE-1 | Snapshot persistence, second provider, UI overlays | TODO | |
+
+## Phase 3: Vessel-aware estimates (baselines)
+| ID | Item | Status | Evidence / notes |
+|---|---|---|---|
+| P3-VES-1 | Vessel registry (`vessels` table, migration 0002, `/api/v1/vessels`) | PARTIAL | API done (with IMO check digit). UI TODO. |
+| P3-PRED-1 | ETA: distance/STW, with optional along-track current correction | DONE | The low/high range is a sensitivity range, not a calibrated interval. |
+| P3-PRED-2 | Fuel (cube law from the vessel's own reference point) + CO₂ (IMO Cf) | PARTIAL | Abstains without a reference point. No interval and no cost model yet. |
+| P3-GATE-1, P3-DATA-1 | Dimension gates, outcome data schema | TODO | |
+
+Phases 4–6: TODO, in dependency order (see `planning.md`). No ML models exist, and none will be claimed until there is real voyage-outcome data.
+
 ## Known limitations (stated honestly)
 - The water model is OSM coastline polygons. It has no bathymetry, traffic separation schemes (TSS), aids to navigation or legal restrictions. The product is **not for navigation**.
 - The Panama Canal is not represented (locks and freshwater). Routes between its two sides go around the continent or fail.
