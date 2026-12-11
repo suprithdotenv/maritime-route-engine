@@ -1,6 +1,6 @@
 {
  "catalogue_version": "seed-2026-12-11",
- "provenance": "Curated seed list carried over from the MVP frontend (frontend/src/data/ports.ts). Coordinates are approximate harbour/anchorage positions, not authoritative port reference data. Candidate authoritative sources (NGA World Port Index, UN/LOCODE) are evaluated in planning.md P1-API-3.",
+ "provenance": "Curated seed list (25 major ports) originally hard-coded in the MVP frontend. Coordinates are approximate harbour/anchorage positions, not authoritative port reference data. Authoritative sources (NGA World Port Index, UN/LOCODE) are planned (planning.md P1-API-3).",
  "ports": [
   {
    "id": "mumbai-jnpt",

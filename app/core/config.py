@@ -35,7 +35,7 @@ class Settings(BaseModel):
     database_url: str = Field(default_factory=lambda: os.environ.get(
         "VOYAGEIQ_DATABASE_URL", f"sqlite:///{DATA_DIR / 'voyageiq.db'}"))
     cors_origins: List[str] = Field(default_factory=lambda: [o.strip() for o in os.environ.get(
-        "VOYAGEIQ_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000").split(",") if o.strip()])
+        "VOYAGEIQ_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000").split(",") if o.strip()])
     route_rate_limit_per_minute: int = Field(default_factory=lambda: int(os.environ.get(
         "VOYAGEIQ_ROUTE_RATE_LIMIT_PER_MINUTE", "30")))
     preload_mode: str = Field(default_factory=lambda: os.environ.get("VOYAGEIQ_PRELOAD", "blocking"))  # blocking|background|off
