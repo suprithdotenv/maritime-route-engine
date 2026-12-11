@@ -65,3 +65,23 @@ class RouteSetRow(Base):
     result: Mapped[dict] = mapped_column(JSON)                        # full response body
     request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class VesselRow(Base):
+    __tablename__ = "vessels"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(200))
+    vessel_type: Mapped[str] = mapped_column(String(50))
+    imo_number: Mapped[Optional[str]] = mapped_column(String(7), nullable=True)
+    dwt_t: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    length_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    beam_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    design_draft_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    service_speed_kn: Mapped[float] = mapped_column(Float)
+    ref_speed_kn: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    ref_consumption_tpd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    fuel_type: Mapped[str] = mapped_column(String(20), default="VLSFO")
+    data_source: Mapped[str] = mapped_column(String(200), default="user-entered")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)

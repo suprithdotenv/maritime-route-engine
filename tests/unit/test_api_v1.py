@@ -119,3 +119,28 @@ def test_rate_limit(client, monkeypatch):
     r = client.post("/api/v1/routes/validate", json={"coordinates": [[-20, 30], [20, 30]]})
     assert r.status_code == 429 and r.json()["error"]["code"] == "RATE_LIMITED"
     rate_limit._hits.clear()
+
+
+def test_vessel_and_evaluate(client):
+    bad = client.post("/api/v1/vessels", json={"name": "x", "vessel_type": "tanker", "service_speed_kn": 12,
+                                               "imo_number": "1234568"})
+    assert bad.status_code == 422
+    v = client.post("/api/v1/vessels", json={"name": "Test Tanker", "vessel_type": "tanker", "imo_number": "9074729",
+                                             "service_speed_kn": 13, "ref_speed_kn": 13, "ref_consumption_tpd": 40,
+                                             "fuel_type": "vlsfo"})
+    assert v.status_code == 201, v.text
+    base = client.post("/api/v1/routes/candidates", json=_req(max_alternatives=1)).json()
+    r = client.post("/api/v1/routes/evaluate", json={"route_set_id": base["route_set_id"], "vessel_id": v.json()["id"],
+                                                     "departure_time": "2026-12-12T00:00:00Z"})
+    assert r.status_code == 200, r.text
+    e = r.json()["evaluations"][0]
+    expected_h = e["distance_km"] / (13 * 1.852)
+    assert abs(e["duration"]["value"] - expected_h) < 0.05
+    assert abs(e["fuel"]["value"] - 40 * expected_h / 24) < 0.1
+    assert abs(e["co2"]["value"] - e["fuel"]["value"] * 3.151) < 0.1
+    # no reference point -> abstain, never a default curve
+    v2 = client.post("/api/v1/vessels", json={"name": "NoCurve", "vessel_type": "bulk_carrier",
+                                              "service_speed_kn": 12}).json()
+    e2 = client.post("/api/v1/routes/evaluate", json={"route_set_id": base["route_set_id"], "vessel_id": v2["id"],
+                                                      "departure_time": "2026-12-12T00:00:00Z"}).json()["evaluations"][0]
+    assert e2["fuel"]["abstained"] and e2["fuel"]["value"] is None
