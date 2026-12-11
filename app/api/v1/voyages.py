@@ -7,7 +7,7 @@ Rules:
   * Approval requires an explicit acknowledgement of the data limitations (not a certified passage plan).
   * Until Phase 6 auth, actor identity is an unverified header; approvals record that fact.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Request
@@ -16,8 +16,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
-from app.api.v1.router import ERR, actor_of, get_engine, request_id_of
-from app.api.v1.schemas import ConstraintSelection
+from app.api.v1.router import ERR, actor_of, ensure_ready, get_engine, request_id_of
+from app.api.v1.schemas import ConstraintSelection, LonLatPair
 from app.db.base import get_session
 from app.db.models import RouteSetRow, RouteVersionRow, VesselRow, VoyageEventRow, VoyageRow
 from app.geo.geometry import route_total_distance_km
@@ -30,7 +30,7 @@ router = APIRouter(prefix="/api/v1/voyages", tags=["voyages"], responses=ERR)
 class RouteRef(BaseModel):
     route_set_id: Optional[str] = None
     candidate_id: Optional[str] = None
-    coordinates: Optional[List[List[float]]] = Field(default=None, max_length=20000)
+    coordinates: Optional[List[LonLatPair]] = Field(default=None, min_length=2, max_length=20000)
     label: Optional[str] = Field(default=None, max_length=200)
     reason: str = Field(default="", max_length=2000)
 
@@ -67,15 +67,36 @@ def _resolve(db: Session, ref: RouteRef):
     raise ApiError(422, "VALIDATION_ERROR", "Route reference needs route_set_id (+candidate_id) or coordinates.")
 
 
-def _validate_now(db: Session, engine: RouteEngine, coords):
-    constraints = ZoneService(db).constraint_set(ConstraintSelection())
+WINDOW_FALLBACK_SPEED_KN = 6.0   # deliberately slow → longer, more conservative voyage window
+
+
+def voyage_window(db: Session, voyage: Optional[VoyageRow], coords):
+    """[start, end) during which the voyage may be on this route. Start = departure (or now, if absent/past);
+    end = start + distance / speed (vessel service speed, else a conservative 6 kn)."""
+    now = _now()
+    dep = voyage.departure_time if voyage is not None else None
+    if dep is not None and dep.tzinfo is None:
+        dep = dep.replace(tzinfo=timezone.utc)
+    start = dep if dep is not None and dep > now else now
+    speed = WINDOW_FALLBACK_SPEED_KN
+    if voyage is not None and voyage.vessel_id:
+        vessel = db.get(VesselRow, voyage.vessel_id)
+        if vessel is not None:
+            speed = min(vessel.service_speed_kn, 40.0)
+    hours = route_total_distance_km([tuple(p) for p in coords]) / (speed * 1.852)
+    return start, start + timedelta(hours=hours)
+
+
+def _validate_now(db: Session, engine: RouteEngine, coords, voyage: Optional[VoyageRow] = None):
+    """Validate against every zone in force at any time during the voyage window (QA-008)."""
+    constraints = ZoneService(db).constraint_set(ConstraintSelection(), window=voyage_window(db, voyage, coords))
     report = engine.validate([tuple(p) for p in coords], constraints)
     return report, constraints
 
 
 def _add_version(db, engine, voyage: VoyageRow, ref: RouteRef, actor, rid) -> RouteVersionRow:
     coords, label, rs_id, cand_id = _resolve(db, ref)
-    report, constraints = _validate_now(db, engine, coords)
+    report, constraints = _validate_now(db, engine, coords, voyage)
     voyage.current_version += 1
     v = RouteVersionRow(voyage_id=voyage.id, version=voyage.current_version, source_route_set_id=rs_id,
                         source_candidate_id=cand_id, label=label, coordinates=coords,
@@ -125,6 +146,7 @@ def _out(db: Session, v: VoyageRow, full: bool = True) -> dict:
 @router.post("", status_code=201)
 def create_voyage(body: VoyageCreate, request: Request, db: Session = Depends(get_session),
                   engine: RouteEngine = Depends(get_engine)):
+    ensure_ready(engine)
     if body.vessel_id and db.get(VesselRow, body.vessel_id) is None:
         raise ApiError(404, "NOT_FOUND", f"Vessel '{body.vessel_id}' not found.")
     actor, rid = actor_of(request), request_id_of(request)
@@ -154,6 +176,7 @@ def get_voyage(voyage_id: str, db: Session = Depends(get_session)):
 @router.post("/{voyage_id}/route-versions", status_code=201)
 def add_version(voyage_id: str, body: RouteRef, request: Request, db: Session = Depends(get_session),
                 engine: RouteEngine = Depends(get_engine)):
+    ensure_ready(engine)
     v = _voyage(db, voyage_id)
     if v.status == "approved":
         # Changing an approved plan reopens review rather than silently altering what was approved.
@@ -171,7 +194,7 @@ def _current(db, v) -> RouteVersionRow:
 
 def _require_valid(db, engine, v):
     cur = _current(db, v)
-    report, constraints = _validate_now(db, engine, cur.coordinates)
+    report, constraints = _validate_now(db, engine, cur.coordinates, v)
     if not report["is_valid"]:
         raise ApiError(409, "ROUTE_NO_LONGER_VALID",
                        "The current route version fails validation under the constraints effective now "
@@ -184,6 +207,7 @@ def _require_valid(db, engine, v):
 @router.post("/{voyage_id}/submit")
 def submit(voyage_id: str, body: Decision, request: Request, db: Session = Depends(get_session),
            engine: RouteEngine = Depends(get_engine)):
+    ensure_ready(engine)
     v = _voyage(db, voyage_id)
     if v.status not in ("draft", "rejected"):
         raise ApiError(409, "INVALID_STATE", f"Voyage is '{v.status}'; only draft or rejected voyages can be submitted.")
@@ -198,6 +222,7 @@ def submit(voyage_id: str, body: Decision, request: Request, db: Session = Depen
 @router.post("/{voyage_id}/approve")
 def approve(voyage_id: str, body: Decision, request: Request, db: Session = Depends(get_session),
             engine: RouteEngine = Depends(get_engine)):
+    ensure_ready(engine)
     v = _voyage(db, voyage_id)
     if v.status != "pending_review":
         raise ApiError(409, "INVALID_STATE", f"Voyage is '{v.status}'; only pending_review voyages can be approved.")

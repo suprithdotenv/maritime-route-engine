@@ -125,7 +125,7 @@ class ZoneService:
         q = select(ConstraintEventRow).where(ConstraintEventRow.zone_id == zone_id).order_by(ConstraintEventRow.at)
         return list(self.s.scalars(q))
 
-    def constraint_set(self, selection) -> ConstraintSet:
+    def constraint_set(self, selection, window=None) -> ConstraintSet:
         """Build the effective ConstraintSet for a request's ConstraintSelection."""
         at = _utc(selection.evaluate_at) or datetime.now(timezone.utc)
         zones: List[ExclusionZone] = []
@@ -143,4 +143,4 @@ class ZoneService:
             zones.append(ExclusionZone(id=f"inline-{i + 1}", name=iz.name, geometry=geometry_from_geojson(geom),
                                        kind=iz.kind, source_type="user", buffer_km=iz.buffer_km,
                                        valid_from=_utc(iz.valid_from), valid_to=_utc(iz.valid_to), spec=spec))
-        return ConstraintSet(zones, at_time=at)
+        return ConstraintSet(zones, at_time=at, window=window)

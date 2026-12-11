@@ -1,4 +1,5 @@
 import logging
+import re
 import threading
 import time
 import uuid
@@ -7,7 +8,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.errors import install_error_handlers
@@ -74,10 +75,19 @@ app.add_middleware(
 )
 
 
+_RID_OK = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
 @app.middleware("http")
 async def request_context(request: Request, call_next):
-    rid = request.headers.get("X-Request-ID", "")[:64] or uuid.uuid4().hex
+    supplied = request.headers.get("X-Request-ID", "")[:64]
+    rid = supplied if _RID_OK.match(supplied) else uuid.uuid4().hex   # no log-field injection (QA-015)
     request.state.request_id = rid
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > settings.max_body_bytes:   # QA-011
+        return JSONResponse(status_code=413, headers={"X-Request-ID": rid}, content={"error": {
+            "code": "PAYLOAD_TOO_LARGE", "message": f"Request body exceeds {settings.max_body_bytes} bytes.",
+            "details": {}, "request_id": rid}})
     t0 = time.time()
     response = await call_next(request)
     response.headers["X-Request-ID"] = rid

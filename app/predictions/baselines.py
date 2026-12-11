@@ -71,6 +71,7 @@ def estimate_eta(distance_km: float, speed_kn: float, departure: datetime,
         if at:
             method = "distance_over_sog_current_corrected"
             total_h, low_h, high_h = 0.0, 0.0, 0.0
+            unbounded = False
             for i in range(len(samples) - 1):
                 seg_km = samples[i + 1]["distance_from_start_km"] - samples[i]["distance_from_start_km"]
                 c = at.get(samples[i]["index"])
@@ -79,14 +80,26 @@ def estimate_eta(distance_km: float, speed_kn: float, departure: datetime,
                     low_h += seg_km / stw_kmh
                     high_h += seg_km / stw_kmh
                     continue
-                sog = max(1.0, stw_kmh + c * 3.6)
+                if stw_kmh + c * 3.6 <= 0.0:
+                    reason = ("Forecast opposing current exceeds the speed through water on part of the route; "
+                              "the vessel cannot make headway at this speed, so no ETA is given.")
+                    return (Estimate("voyage_duration", None, "h", method, abstained=True, reason=reason,
+                                     assumptions=assumptions, coverage=coverage),
+                            Estimate("arrival_time_offset", None, "h after departure", method, abstained=True,
+                                     reason=reason, assumptions=assumptions, coverage=coverage))
+                sog = stw_kmh + c * 3.6
                 total_h += seg_km / sog
                 # interval: current effect between 0x and 2x the forecast value (forecast skill unknown)
                 s_lo = max(1.0, stw_kmh + 2 * c * 3.6) if c > 0 else stw_kmh
-                s_hi = stw_kmh if c > 0 else max(1.0, stw_kmh + 2 * c * 3.6)
+                s_hi = stw_kmh if c > 0 else stw_kmh + 2 * c * 3.6
+                if s_hi <= 0.0:
+                    unbounded = True
+                    s_hi = sog
                 low_h += seg_km / s_lo
                 high_h += seg_km / s_hi
-            hours, low, high = total_h, low_h, high_h
+            hours, low, high = total_h, low_h, (None if unbounded else high_h)
+            if unbounded:
+                assumptions.append("Upper sensitivity bound is unbounded (2x the opposing current exceeds STW).")
             assumptions.append("Along-track surface current applied per sample segment where forecast data exists; "
                                "low/high is a sensitivity range (0x-2x the forecast current effect), not a calibrated "
                                "confidence interval.")

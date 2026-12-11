@@ -4,9 +4,28 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, String, Text
+from sqlalchemy.types import TypeDecorator
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+
+
+class UTCDateTime(TypeDecorator):
+    """Timezone-aware UTC datetimes on every backend. SQLite has no offset storage, so values are stored as
+    naive UTC and re-tagged as UTC on load (QA-006). Naive inputs are interpreted as UTC."""
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        value = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+        return value.replace(tzinfo=None) if dialect.name == "sqlite" else value
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
 def _uuid() -> str:
@@ -28,13 +47,13 @@ class ExclusionZoneRow(Base):
     spec: Mapped[dict] = mapped_column(JSON)                         # the user's definition (vertices / centre+radius)
     geometry: Mapped[dict] = mapped_column(JSON)                     # effective (buffered) GeoJSON, EPSG:4326
     buffer_km: Mapped[float] = mapped_column(Float, default=0.0)
-    valid_from: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    valid_to: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_from: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    valid_to: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_by: Mapped[str] = mapped_column(String(120), default="anonymous")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
-    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now, onupdate=_now)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
 
 
 class ConstraintEventRow(Base):
@@ -48,7 +67,7 @@ class ConstraintEventRow(Base):
     request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     before: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     after: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
-    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 
 class RouteSetRow(Base):
@@ -64,7 +83,7 @@ class RouteSetRow(Base):
     versions: Mapped[dict] = mapped_column(JSON)
     result: Mapped[dict] = mapped_column(JSON)                        # full response body
     request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 
 class VesselRow(Base):
@@ -83,8 +102,8 @@ class VesselRow(Base):
     ref_consumption_tpd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     fuel_type: Mapped[str] = mapped_column(String(20), default="VLSFO")
     data_source: Mapped[str] = mapped_column(String(200), default="user-entered")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now, onupdate=_now)
 
 
 class VoyageRow(Base):
@@ -95,10 +114,10 @@ class VoyageRow(Base):
     vessel_id: Mapped[Optional[str]] = mapped_column(String(32), ForeignKey("vessels.id"), nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="draft")   # draft|pending_review|approved|rejected
     current_version: Mapped[int] = mapped_column(default=0)
-    departure_time: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    departure_time: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     created_by: Mapped[str] = mapped_column(String(120), default="anonymous")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now, onupdate=_now)
 
 
 class RouteVersionRow(Base):
@@ -119,7 +138,7 @@ class RouteVersionRow(Base):
     engine_versions: Mapped[dict] = mapped_column(JSON)
     reason: Mapped[str] = mapped_column(Text, default="")
     created_by: Mapped[str] = mapped_column(String(120), default="anonymous")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 
 class VoyageEventRow(Base):
@@ -134,4 +153,4 @@ class VoyageEventRow(Base):
     comment: Mapped[str] = mapped_column(Text, default="")
     details: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)

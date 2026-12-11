@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ApiError
 from app.api.v1.environment import get_environment
 from app.api.v1.router import ERR, rate_limit
+from app.api.v1.schemas import LonLatPair
 from app.db.base import get_session
 from app.db.models import RouteSetRow, VesselRow
 from app.environment.service import EnvironmentService
@@ -101,7 +102,11 @@ def update_vessel(vessel_id: str, body: VesselIn, db: Session = Depends(get_sess
 
 @router.delete("/vessels/{vessel_id}", status_code=204, tags=["vessels"])
 def delete_vessel(vessel_id: str, db: Session = Depends(get_session)):
-    db.delete(_get(db, vessel_id))
+    from app.db.models import VoyageRow
+    v = _get(db, vessel_id)
+    if db.scalars(select(VoyageRow.id).where(VoyageRow.vessel_id == vessel_id)).first():
+        raise ApiError(409, "CONFLICT", "Vessel is referenced by one or more voyages and cannot be deleted.")
+    db.delete(v)
     db.commit()
     return Response(status_code=204)
 
@@ -109,7 +114,7 @@ def delete_vessel(vessel_id: str, db: Session = Depends(get_session)):
 class EvaluateRequest(BaseModel):
     route_set_id: Optional[str] = None
     candidate_ids: Optional[List[str]] = None
-    coordinates: Optional[List[List[float]]] = Field(default=None, max_length=20000)
+    coordinates: Optional[List[LonLatPair]] = Field(default=None, min_length=2, max_length=20000)
     vessel_id: str
     speed_kn: Optional[float] = Field(default=None, gt=0, le=40)
     departure_time: datetime

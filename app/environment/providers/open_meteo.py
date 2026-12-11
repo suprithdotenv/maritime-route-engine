@@ -25,6 +25,9 @@ import httpx
 from app.environment.models import VARIABLES, ConditionValue, ProviderStatus, RouteSample
 
 logger = logging.getLogger(__name__)
+# httpx/httpcore log full request URLs at INFO; commercial requests carry `apikey` in the query (QA-004).
+for _name in ("httpx", "httpcore"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
 
 # canonical variable -> (api, open-meteo hourly variable, unit conversion factor to SI)
 _MAP = {

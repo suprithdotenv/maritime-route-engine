@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = logging.getLogger("voyageiq.api")
@@ -24,9 +25,11 @@ class ApiError(Exception):
 def _envelope(status: int, code: str, message: str, details: Optional[dict] = None, request: Request = None):
     body = {"error": {"code": code, "message": message, "details": details or {}}}
     rid = getattr(getattr(request, "state", None), "request_id", None) if request is not None else None
+    headers = {}
     if rid:
         body["error"]["request_id"] = rid
-    return JSONResponse(status_code=status, content=body)
+        headers["X-Request-ID"] = rid
+    return JSONResponse(status_code=status, content=body, headers=headers)
 
 
 def _is_v1(request: Request) -> bool:
@@ -51,6 +54,11 @@ def install_error_handlers(app: FastAPI) -> None:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
         code = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED", 429: "RATE_LIMITED"}.get(exc.status_code, "HTTP_ERROR")
         return _envelope(exc.status_code, code, str(exc.detail), None, request)
+
+    @app.exception_handler(IntegrityError)
+    async def _integrity(request: Request, exc: IntegrityError):
+        logger.warning("Integrity error on %s", request.url.path)
+        return _envelope(409, "CONFLICT", "The request conflicts with existing data.", None, request)
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception):

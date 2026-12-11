@@ -40,6 +40,7 @@ class Settings(BaseModel):
         "VOYAGEIQ_ROUTE_RATE_LIMIT_PER_MINUTE", "30")))
     preload_mode: str = Field(default_factory=lambda: os.environ.get("VOYAGEIQ_PRELOAD", "blocking"))  # blocking|background|off
     max_waypoints: int = 10
+    max_body_bytes: int = 8 * 1024 * 1024
     max_validate_points: int = 20000
 
 
