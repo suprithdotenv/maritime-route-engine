@@ -239,3 +239,18 @@ def zone_events(zone_id: str, db: Session = Depends(get_session)):
     return [{"id": e.id, "zone_id": e.zone_id, "event_type": e.event_type, "actor": e.actor,
              "request_id": e.request_id, "at": e.at, "before": e.before, "after": e.after}
             for e in ZoneService(db).events(zone_id)]
+
+
+# ----------------------------------------------------------------------- meta
+@router.get("/meta", tags=["system"])
+def meta():
+    """Request limits and the passage registry, so clients don't hardcode them."""
+    from app.routing.chokepoints import CHOKEPOINTS
+    return {
+        "limits": {"max_waypoints": settings.max_waypoints, "max_validate_points": settings.max_validate_points,
+                   "max_alternatives": 3, "refinement_levels": [1, 2, 3],
+                   "route_rate_limit_per_minute": settings.route_rate_limit_per_minute},
+        "passages": [{"id": k, "name": v.get("name", k), "supported": bool(v.get("supported", True)),
+                      "bbox": v.get("bbox"), "note": v.get("note") or v.get("limitation")}
+                     for k, v in CHOKEPOINTS.items()],
+    }
