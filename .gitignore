@@ -23,4 +23,8 @@ Thumbs.db
 .DS_Store
 
 # Large data folder (too big for GitHub)
-data/
+/data/
+
+# Local documents and databases (not for the public repo)
+docs/*.pdf
+*.db

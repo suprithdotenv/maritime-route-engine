@@ -1,16 +1,23 @@
 import logging
-from pathlib import Path
+import threading
+import time
+import uuid
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from pathlib import Path
 
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.api.errors import install_error_handlers
+from app.api.routes import router
+from app.api.v1.router import router as v1_router
 from app.core.config import settings
+from app.db.base import get_database
 from app.geo.data_loader import data_loader
 from app.geo.spatial_index import spatial_index
 from app.routing.global_graph import global_graph
-from app.api.routes import router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -19,20 +26,28 @@ logging.basicConfig(
 logger = logging.getLogger("voyageiq")
 
 
+def _preload():
+    """Load water polygons, spatial index and ocean graph. Readiness is reported by /api/v1/health."""
+    t0 = time.time()
+    try:
+        data_loader.load()
+        spatial_index.initialize()
+        global_graph.load_or_build()
+        logger.info(f"Routing engine ready in {time.time() - t0:.1f}s.")
+    except Exception:
+        logger.exception("Routing engine failed to initialise; /api/v1/health will report not_ready.")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Lifespan event handler: Preloads data and global routing graph upon server startup."""
     logger.info("Initializing VoyageIQ Maritime Routing Engine...")
-    try:
-        # 1. Load water polygons data
-        data_loader.load()
-        # 2. Build STRtree spatial index
-        spatial_index.initialize()
-        # 3. Load or build global routing graph
-        global_graph.load_or_build()
-        logger.info("Initialization complete. Engine ready for queries.")
-    except Exception as e:
-        logger.exception(f"Startup warning during initialization: {e}")
+    get_database().upgrade()
+    mode = settings.preload_mode
+    if mode == "blocking":
+        _preload()
+    elif mode == "background":
+        # The process answers health checks while the graph loads; routing endpoints return ENGINE_NOT_READY.
+        threading.Thread(target=_preload, name="engine-preload", daemon=True).start()
     yield
     logger.info("Shutting down VoyageIQ Maritime Routing Engine...")
 
@@ -40,19 +55,39 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
-    description="Hierarchical Maritime Shortest-Path Routing Engine MVP with Narrow Strait Navigation",
-    lifespan=lifespan
+    description=(
+        "Maritime route planning engine: validated candidate routes, exclusion zones, mandatory waypoints and "
+        "rerouting. Decision support only; not for navigation."
+    ),
+    lifespan=lifespan,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", "X-Request-ID", "X-Actor"],
 )
 
-# Mount API routes at both root and /api prefix for seamless frontend integration
+
+@app.middleware("http")
+async def request_context(request: Request, call_next):
+    rid = request.headers.get("X-Request-ID", "")[:64] or uuid.uuid4().hex
+    request.state.request_id = rid
+    t0 = time.time()
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = rid
+    logger.info("request_id=%s method=%s path=%s status=%s duration_ms=%.1f",
+                rid, request.method, request.url.path, response.status_code, (time.time() - t0) * 1000)
+    return response
+
+
+install_error_handlers(app)
+
+# Versioned API
+app.include_router(v1_router)
+# Legacy MVP routes, mounted at both root and /api prefix (kept for backward compatibility)
 app.include_router(router)
 app.include_router(router, prefix="/api")
 
@@ -63,7 +98,7 @@ if (frontend_dist / "index.html").exists():
 
     @app.get("/ui", response_class=FileResponse)
     async def get_ui():
-        """Serve the VoyageIQ Interactive Maritime Navigation Dashboard."""
+        """Serve the VoyageIQ planning workspace."""
         return FileResponse(frontend_dist / "index.html")
 
     @app.get("/map", response_class=RedirectResponse)
@@ -74,4 +109,4 @@ if (frontend_dist / "index.html").exists():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=False)
+    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=False)

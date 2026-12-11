@@ -1,21 +1,28 @@
+from typing import List, Tuple, Optional, Callable, Union, Dict, Any
+
 import networkx as nx
-from typing import List, Tuple, Optional
+
 from app.geo.geometry import geodesic_distance_km
+
+Weight = Union[str, Callable[[Any, Any, Dict[str, Any]], Optional[float]]]
 
 
 def find_shortest_path(
     graph: nx.Graph,
     source: Tuple[float, float],
-    target: Tuple[float, float]
+    target: Tuple[float, float],
+    weight: Weight = "weight",
 ) -> Tuple[Optional[List[Tuple[float, float]]], float]:
-    """Find the shortest path on the graph between source and target using A* with a geodesic distance heuristic.
+    """A* on `graph` from source to target with the WGS84 geodesic distance heuristic.
 
-    Returns:
-        (path_coords, total_distance_km)
+    Edge weights are geodesic kilometres (or, when `weight` is a callable, geodesic km multiplied by
+    penalty factors >= 1). The geodesic distance between two nodes is a lower bound on any path
+    between them under such weights, so the heuristic is admissible and consistent and A* is optimal.
+
+    Returns (path, total_geodesic_distance_km); (None, 0.0) when unreachable.
     """
     if source == target:
         return [source], 0.0
-
     if source not in graph or target not in graph:
         return None, 0.0
 
@@ -23,27 +30,9 @@ def find_shortest_path(
         return geodesic_distance_km(u, v)
 
     try:
-        path = nx.astar_path(
-            graph,
-            source=source,
-            target=target,
-            heuristic=heuristic,
-            weight="weight"
-        )
-        total_dist = nx.path_weight(graph, path, weight="weight")
-        return path, total_dist
-    except nx.NetworkXNoPath:
+        path = nx.astar_path(graph, source=source, target=target, heuristic=heuristic, weight=weight)
+    except (nx.NetworkXNoPath, nx.NodeNotFound):
         return None, 0.0
-    except Exception:
-        # Fallback to Dijkstra
-        try:
-            path = nx.shortest_path(
-                graph,
-                source=source,
-                target=target,
-                weight="weight"
-            )
-            total_dist = nx.path_weight(graph, path, weight="weight")
-            return path, total_dist
-        except nx.NetworkXNoPath:
-            return None, 0.0
+    # Always report physical distance, independent of penalty weights.
+    total_dist = nx.path_weight(graph, path, weight="weight")
+    return path, total_dist

@@ -1,0 +1,67 @@
+"""Persistence models for Phase 1: exclusion zones, their audit trail, and persisted route sets."""
+import uuid
+from datetime import datetime, timezone
+from typing import Optional
+
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base
+
+
+def _uuid() -> str:
+    return uuid.uuid4().hex
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class ExclusionZoneRow(Base):
+    __tablename__ = "exclusion_zones"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(20))                   # polygon | circle
+    source_type: Mapped[str] = mapped_column(String(30), default="user")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    spec: Mapped[dict] = mapped_column(JSON)                         # the user's definition (vertices / centre+radius)
+    geometry: Mapped[dict] = mapped_column(JSON)                     # effective (buffered) GeoJSON, EPSG:4326
+    buffer_km: Mapped[float] = mapped_column(Float, default=0.0)
+    valid_from: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_to: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(120), default="anonymous")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ConstraintEventRow(Base):
+    __tablename__ = "constraint_events"
+    __table_args__ = (Index("ix_constraint_events_zone", "zone_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    zone_id: Mapped[str] = mapped_column(String(32), ForeignKey("exclusion_zones.id"))
+    event_type: Mapped[str] = mapped_column(String(30))              # created | updated | deleted
+    actor: Mapped[str] = mapped_column(String(120), default="anonymous")
+    request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    before: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    after: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class RouteSetRow(Base):
+    __tablename__ = "route_sets"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    kind: Mapped[str] = mapped_column(String(20), default="candidates")   # candidates | reroute
+    status: Mapped[str] = mapped_column(String(30))
+    request: Mapped[dict] = mapped_column(JSON)
+    request_hash: Mapped[str] = mapped_column(String(32))
+    constraint_fingerprint: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    applied_zone_ids: Mapped[list] = mapped_column(JSON, default=list)
+    versions: Mapped[dict] = mapped_column(JSON)
+    result: Mapped[dict] = mapped_column(JSON)                        # full response body
+    request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

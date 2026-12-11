@@ -41,12 +41,12 @@ def get_root():
 @router.get("/health", response_model=HealthResponse)
 def get_health():
     """Return application health, data load status, and graph dimensions."""
-    geoms = data_loader.geometries
+    geoms = data_loader._geometries if hasattr(data_loader, "_geometries") else None
     data_loaded = (geoms is not None and len(geoms) > 0)
     features_count = len(geoms) if data_loaded else 0
 
-    g = global_graph.graph
-    graph_loaded = (g is not None)
+    graph_loaded = global_graph.is_loaded
+    g = global_graph.graph if graph_loaded else None
     graph_nodes = g.number_of_nodes() if graph_loaded else 0
     graph_edges = g.number_of_edges() if graph_loaded else 0
 
@@ -54,7 +54,7 @@ def get_health():
     unsupported = list(get_unsupported_chokepoints().keys())
 
     return HealthResponse(
-        status="healthy",
+        status="healthy" if (data_loaded and graph_loaded and spatial_index.is_ready) else "degraded",
         data_loaded=data_loaded,
         features_count=features_count,
         graph_loaded=graph_loaded,
@@ -88,7 +88,7 @@ def calculate_route(request: RouteRequest):
         logger.exception("Error computing route")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Routing internal error: {str(e)}"
+            detail="Routing internal error. See server logs."
         )
 
 
@@ -115,5 +115,5 @@ def calculate_route_debug(request: RouteRequest):
         logger.exception("Error computing route with debug")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Routing debug internal error: {str(e)}"
+            detail="Routing internal error. See server logs."
         )
