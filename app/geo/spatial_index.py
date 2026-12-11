@@ -1,33 +1,75 @@
 import logging
-from typing import Tuple, List, Optional
 import math
+from dataclasses import dataclass
+from typing import Tuple, List, Optional, Sequence
+
 import numpy as np
+import shapely
 from shapely.geometry import Point, box, LineString
 from shapely.strtree import STRtree
 from shapely.ops import nearest_points
 
 from app.geo.data_loader import data_loader
-from app.geo.geometry import interpolate_geodesic, geodesic_distance_km
+from app.geo.geometry import (
+    interpolate_geodesic,
+    geodesic_distance_km,
+    split_antimeridian,
+    densify_geodesic_polyline,
+)
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
 
+@dataclass
+class SnapResult:
+    """Outcome of snapping a coordinate to navigable water."""
+    input: Tuple[float, float]
+    point: Tuple[float, float]
+    ok: bool
+    distance_km: float
+    method: str  # "in_water" | "nudged" | "offset_search" | "coastline_boundary" | "failed"
+
+
 class SpatialIndex:
-    def __init__(self, loader=data_loader):
+    """STRtree index over water polygons with point, segment and snapping queries.
+
+    Water polygons are the osmdata *split* product: pieces overlap slightly at tile seams, so
+    point tests use "intersects any candidate" and exact segment tests use the union of the
+    candidates (a segment crossing a seam is not inside any single piece).
+    """
+
+    def __init__(self, loader=data_loader, geometries: Optional[Sequence] = None):
         self.loader = loader
         self._tree: Optional[STRtree] = None
-        self._geometries: Optional[np.ndarray] = None
+        self._geometries: Optional[np.ndarray] = (
+            np.asarray(geometries, dtype=object) if geometries is not None else None
+        )
 
+    @classmethod
+    def from_geometries(cls, geometries: Sequence) -> "SpatialIndex":
+        """Build an index over an explicit set of water polygons (used by tests and tooling)."""
+        idx = cls(loader=None, geometries=geometries)
+        idx.initialize()
+        return idx
+
+    # ------------------------------------------------------------------ setup
     def initialize(self):
         """Build the STRtree spatial index on the water polygons."""
         if self._tree is not None:
             return
-        geoms = self.loader.geometries
-        self._geometries = geoms
+        if self._geometries is None:
+            self._geometries = np.asarray(self.loader.geometries, dtype=object)
+        geoms = self._geometries
         logger.info(f"Building STRtree over {len(geoms)} water polygons...")
+        # Prepared geometries make the repeated predicate tests much faster.
+        shapely.prepare(geoms)
         self._tree = STRtree(geoms)
         logger.info("STRtree built successfully.")
+
+    @property
+    def is_ready(self) -> bool:
+        return self._tree is not None
 
     @property
     def tree(self) -> STRtree:
@@ -37,72 +79,100 @@ class SpatialIndex:
 
     @property
     def geometries(self) -> np.ndarray:
-        if self._geometries is None:
+        if self._geometries is None or self._tree is None:
             self.initialize()
         return self._geometries
 
-    def is_point_in_water(self, lon: float, lat: float) -> bool:
-        """Check if (lon, lat) is strictly inside a navigable water polygon."""
-        pt = Point(lon, lat)
-        candidates = self.tree.query(pt)
-        if len(candidates) == 0:
-            return False
-        for idx in candidates:
-            geom = self.geometries[idx]
-            if geom.contains(pt) or geom.distance(pt) < 1e-7:
-                return True
-        return False
+    # ------------------------------------------------------------ point tests
+    def points_in_water(self, lons: Sequence[float], lats: Sequence[float]) -> np.ndarray:
+        """Vectorised water test: True where a point lies in (or on the boundary of) a water polygon."""
+        lons = np.asarray(lons, dtype=float)
+        lats = np.asarray(lats, dtype=float)
+        mask = np.zeros(len(lons), dtype=bool)
+        if len(lons) == 0:
+            return mask
+        pts = shapely.points(lons, lats)
+        pairs = self.tree.query(pts, predicate="intersects")
+        if pairs.size:
+            mask[np.unique(pairs[0])] = True
+        return mask
 
+    def is_point_in_water(self, lon: float, lat: float) -> bool:
+        """Check if (lon, lat) is inside (or on the boundary of) a navigable water polygon."""
+        return bool(self.points_in_water([lon], [lat])[0])
+
+    # ----------------------------------------------------------- segment tests
     def is_edge_valid(
         self,
         p1: Tuple[float, float],
         p2: Tuple[float, float],
         max_step_km: float = settings.edge_validation_step_km
     ) -> bool:
-        """Validate whether the geodesic route segment between p1 and p2 traverses only navigable water.
+        """Sampled validation: endpoints and geodesic samples every `max_step_km` must be in water.
 
-        Rejects any edge that crosses land or invalid areas.
+        Fast, used for graph construction and search. Land narrower than the sample spacing can be
+        missed; the final route gate uses `segment_in_water_exact`.
         """
-        if not self.is_point_in_water(p1[0], p1[1]):
-            return False
-        if not self.is_point_in_water(p2[0], p2[1]):
-            return False
-
         pts = interpolate_geodesic(p1, p2, max_step_km=max_step_km)
-        for pt_coord in pts[1:-1]:
-            if not self.is_point_in_water(pt_coord[0], pt_coord[1]):
-                return False
+        lons = [((p[0] + 180.0) % 360.0) - 180.0 for p in pts]
+        lats = [p[1] for p in pts]
+        return bool(self.points_in_water(lons, lats).all())
 
+    def segment_in_water_exact(
+        self,
+        p1: Tuple[float, float],
+        p2: Tuple[float, float],
+        piece_km: float = 20.0
+    ) -> bool:
+        """Exact validation: the densified geodesic p1→p2 is fully covered by water polygons.
+
+        The geodesic is densified so each planar piece follows the true path closely; each piece is
+        tested with `covers` against a single candidate first (fast path) and otherwise against the
+        union of all candidates (handles split-tile seams).
+        """
+        dense = densify_geodesic_polyline([p1, p2], max_step_km=piece_km)
+        for part in split_antimeridian(dense):
+            for i in range(len(part) - 1):
+                a, b = part[i], part[i + 1]
+                if a == b:
+                    if not self.is_point_in_water(a[0], a[1]):
+                        return False
+                    continue
+                line = LineString([a, b])
+                if not self._line_covered(line):
+                    return False
         return True
 
-    def snap_to_water(
+    def _line_covered(self, line: LineString) -> bool:
+        cands = self.tree.query(line)
+        if len(cands) == 0:
+            return False
+        geoms = self.geometries[cands]
+        if shapely.covers(geoms, line).any():
+            return True
+        merged = shapely.union_all(geoms)
+        return bool(merged.covers(line))
+
+    # --------------------------------------------------------------- snapping
+    def snap(
         self,
         lon: float,
         lat: float,
         max_radius_deg: float = settings.port_snap_radius_deg
-    ) -> Tuple[Tuple[float, float], bool]:
-        """If (lon, lat) is already in water, returns it directly.
-
-        Otherwise, searches within max_radius_deg to snap to the nearest navigable water point,
-        safely nudged into the water interior.
-        """
+    ) -> SnapResult:
+        """Snap (lon, lat) to navigable water, nudged off the coastline where possible."""
         if self.is_point_in_water(lon, lat):
-            return (lon, lat), True
+            return SnapResult((lon, lat), (lon, lat), True, 0.0, "in_water")
 
         pt = Point(lon, lat)
-        search_box = box(
-            lon - max_radius_deg,
-            lat - max_radius_deg,
-            lon + max_radius_deg,
-            lat + max_radius_deg
-        )
+        search_box = box(lon - max_radius_deg, lat - max_radius_deg,
+                         lon + max_radius_deg, lat + max_radius_deg)
         candidates = self.tree.query(search_box)
         if len(candidates) == 0:
-            return (lon, lat), False
+            return SnapResult((lon, lat), (lon, lat), False, 0.0, "failed")
 
         best_pt = None
         min_dist = float("inf")
-
         for idx in candidates:
             geom = self.geometries[idx]
             nearest_water_pt, _ = nearest_points(geom, pt)
@@ -111,32 +181,42 @@ class SpatialIndex:
                 min_dist = d
                 best_pt = (nearest_water_pt.x, nearest_water_pt.y)
 
-        if best_pt is not None and min_dist <= max_radius_deg:
-            # Vector from land point to nearest water point
-            dx = best_pt[0] - lon
-            dy = best_pt[1] - lat
-            norm = math.hypot(dx, dy)
+        if best_pt is None or min_dist > max_radius_deg:
+            return SnapResult((lon, lat), (lon, lat), False, 0.0, "failed")
 
-            # Try nudging further in the direction of water
-            if norm > 1e-7:
-                ux = dx / norm
-                uy = dy / norm
-                for step in [0.015, 0.02, 0.01, 0.005]:
-                    nudged = (best_pt[0] + ux * step, best_pt[1] + uy * step)
-                    if self.is_point_in_water(nudged[0], nudged[1]):
-                        return (round(nudged[0], 5), round(nudged[1], 5)), True
+        def result(p, method):
+            return SnapResult((lon, lat), p, True, round(geodesic_distance_km((lon, lat), p), 3), method)
 
-            # Fallback search directions
-            for step in [0.01, 0.02, 0.005]:
-                for d_x, d_y in [(0, step), (0, -step), (step, 0), (-step, 0),
-                                (step, step), (-step, -step), (step, -step), (-step, step)]:
-                    test_coord = (round(best_pt[0] + d_x, 5), round(best_pt[1] + d_y, 5))
-                    if self.is_point_in_water(test_coord[0], test_coord[1]):
-                        return test_coord, True
+        dx, dy = best_pt[0] - lon, best_pt[1] - lat
+        norm = math.hypot(dx, dy)
+        if norm > 1e-7:
+            ux, uy = dx / norm, dy / norm
+            for step in [0.015, 0.02, 0.01, 0.005]:
+                nudged = (round(best_pt[0] + ux * step, 5), round(best_pt[1] + uy * step, 5))
+                if self.is_point_in_water(nudged[0], nudged[1]):
+                    return result(nudged, "nudged")
 
-            return (round(best_pt[0], 5), round(best_pt[1], 5)), True
+        for step in [0.01, 0.02, 0.005]:
+            for d_x, d_y in [(0, step), (0, -step), (step, 0), (-step, 0),
+                             (step, step), (-step, -step), (step, -step), (-step, step)]:
+                test_coord = (round(best_pt[0] + d_x, 5), round(best_pt[1] + d_y, 5))
+                if self.is_point_in_water(test_coord[0], test_coord[1]):
+                    return result(test_coord, "offset_search")
 
-        return (lon, lat), False
+        boundary = (round(best_pt[0], 5), round(best_pt[1], 5))
+        if self.is_point_in_water(boundary[0], boundary[1]):
+            return result(boundary, "coastline_boundary")
+        return SnapResult((lon, lat), (lon, lat), False, 0.0, "failed")
+
+    def snap_to_water(
+        self,
+        lon: float,
+        lat: float,
+        max_radius_deg: float = settings.port_snap_radius_deg
+    ) -> Tuple[Tuple[float, float], bool]:
+        """Backward-compatible wrapper around `snap` returning (point, ok)."""
+        res = self.snap(lon, lat, max_radius_deg=max_radius_deg)
+        return res.point, res.ok
 
 
 # Singleton instance

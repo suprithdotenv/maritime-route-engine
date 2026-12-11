@@ -80,3 +80,76 @@ def create_corridor_polygon(
     # Buffer the line
     corridor = line.buffer(buffer_deg, cap_style=1, join_style=1)
     return corridor
+
+
+# ---------------------------------------------------------------------------
+# Antimeridian utilities (Phase 1, ADR-08)
+# ---------------------------------------------------------------------------
+
+def normalize_lon(lon: float) -> float:
+    """Normalise a longitude to the range [-180, 180)."""
+    x = ((float(lon) + 180.0) % 360.0) - 180.0
+    # Map +180 exactly to -180 consistently
+    return -180.0 if x >= 180.0 else x
+
+
+def crosses_antimeridian(p1: Tuple[float, float], p2: Tuple[float, float]) -> bool:
+    """True when the shortest connection between two normalised points crosses ±180°."""
+    return abs(p2[0] - p1[0]) > 180.0
+
+
+def split_antimeridian(coords: List[Tuple[float, float]]) -> List[List[Tuple[float, float]]]:
+    """Split a lon/lat polyline into parts that never jump across the ±180° meridian.
+
+    Consecutive points whose longitude difference exceeds 180° are treated as crossing the
+    antimeridian; an interpolated crossing point is inserted at +180/-180 on either side so
+    planar (Shapely) operations on each part follow the real path. Latitude at the crossing is
+    interpolated linearly in unwrapped longitude, which is accurate for densified inputs.
+    """
+    if len(coords) < 2:
+        return [list(coords)]
+    parts: List[List[Tuple[float, float]]] = [[coords[0]]]
+    for i in range(1, len(coords)):
+        a = coords[i - 1]
+        b = coords[i]
+        if crosses_antimeridian(a, b):
+            # Unwrap b relative to a
+            b_lon_unwrapped = b[0] + 360.0 if b[0] < a[0] else b[0] - 360.0
+            edge = 180.0 if b_lon_unwrapped > a[0] else -180.0
+            span = b_lon_unwrapped - a[0]
+            frac = (edge - a[0]) / span if abs(span) > 1e-12 else 0.5
+            lat_c = a[1] + frac * (b[1] - a[1])
+            parts[-1].append((edge, lat_c))
+            parts.append([(-edge, lat_c), b])
+        else:
+            parts[-1].append(b)
+    return parts
+
+
+def densify_geodesic_polyline(
+    coords: List[Tuple[float, float]],
+    max_step_km: float = 10.0
+) -> List[Tuple[float, float]]:
+    """Densify every segment of a polyline along its WGS84 geodesic (no duplicate joints)."""
+    if len(coords) < 2:
+        return list(coords)
+    out: List[Tuple[float, float]] = [coords[0]]
+    for i in range(len(coords) - 1):
+        pts = interpolate_geodesic(coords[i], coords[i + 1], max_step_km=max_step_km)
+        out.extend((normalize_lon(p[0]), p[1]) for p in pts[1:])
+    return out
+
+
+def geodesic_lines(
+    coords: List[Tuple[float, float]],
+    max_step_km: float = 10.0
+) -> List[LineString]:
+    """Densified, antimeridian-split LineStrings representing the geodesic path of a polyline."""
+    dense = densify_geodesic_polyline(coords, max_step_km=max_step_km)
+    lines = []
+    for part in split_antimeridian(dense):
+        if len(part) >= 2:
+            lines.append(LineString(part))
+        elif len(part) == 1:
+            lines.append(LineString([part[0], part[0]]))
+    return lines
