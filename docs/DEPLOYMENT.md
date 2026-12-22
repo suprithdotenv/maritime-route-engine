@@ -103,7 +103,21 @@ build time (`docker build --build-arg ...`, see `frontend/.env.example`):
 | Vector tiles and fonts (chart basemap, labels) | `tiles.openfreemap.org` | OpenFreeMap: free, no key, commercial use allowed; attribution "OpenFreeMap © OpenMapTiles, data from OpenStreetMap" (shown on the map) | `VITE_TILES_URL`, `VITE_GLYPHS_URL` (any OpenMapTiles-schema source) |
 | Shaded relief (chart basemap) | `tiles.openfreemap.org/natural_earth` | Natural Earth, public domain | served with the tiles |
 | Relief and bathymetry imagery (globe, imagery mode) | `gibs.earthdata.nasa.gov` | NASA GIBS Blue Marble; NASA asks for acknowledgement (shown on the map) | none (remove the `imagery` source in `components/maps/style.ts`) |
+| High-resolution satellite imagery (imagery basemap, 3D port view, port satellite views) | `server.arcgisonline.com` | Esri World Imagery, no key; attribution "Esri, Maxar, Earthstar Geographics, and the GIS User Community" (shown on the map). Review Esri's terms of use for your deployment and traffic | `VITE_IMAGERY_URL` (any XYZ raster template) |
+| Terrain elevation (3D port view) | `s3.amazonaws.com/elevation-tiles-prod` | AWS Terrain Tiles (Mapzen), open data; attribution shown on the map | none (the `dem` source in `components/maps/style.ts`) |
+| Port photographs | `commons.wikimedia.org`, `upload.wikimedia.org` | Wikimedia Commons; each photo shows its author and licence | none; photos come only from the port's own Wikidata image and Commons category |
+| Street-level imagery (optional) | `graph.mapillary.com`, `www.mapillary.com` (embedded viewer) | Mapillary, CC BY-SA 4.0, free client token | `VITE_MAPILLARY_TOKEN` (build arg); empty disables it |
 | Place search | `photon.komoot.io` | Photon (OpenStreetMap data), fair use, no key | `VITE_GEOCODER_URL`; empty disables place search |
+
+### Street-level imagery (Mapillary)
+
+Street-level views are off until you provide a token. Create one at
+<https://www.mapillary.com/dashboard/developers> ("Register application", Read access) and pass the **client
+token** (`MLY|...`) at build time: `docker compose build --build-arg VITE_MAPILLARY_TOKEN='MLY|...' frontend`, or set it
+in `frontend/.env.local` for `npm run dev`. The client token is public by design (it ships in the bundle), so
+restrict it to your domain in the Mapillary dashboard if offered, and never use the client secret. Coverage
+inside port areas is sparse because most terminals are closed to the public; the UI states when no image exists
+within about 1.5 km. Google Street View is not integrated (it needs a billed Google Maps Platform key).
 
 The nginx image's Content Security Policy allows exactly these hosts in `connect-src` (`CSP_CONNECT_SRC` in
 `frontend/Dockerfile`) and `worker-src 'self' blob:` for MapLibre's worker. If you change a host, update
