@@ -14,10 +14,16 @@ turned away get `EngineBusy`, which the API maps to HTTP 503 with a Retry-After 
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from contextlib import contextmanager
-from typing import Iterator, Optional
+from contextvars import ContextVar
+from typing import Iterator, List, Optional
+
+# Per-request accumulator of seconds spent holding the gate (set by the API's fair-share dependency; the
+# endpoint's worker thread inherits the request context, so the gate can add to the same list).
+compute_meter: ContextVar[Optional[List[float]]] = ContextVar("compute_meter", default=None)
 
 
 class EngineBusy(Exception):
@@ -42,6 +48,7 @@ class ComputeGate:
         self._waiting = 0
         self._busy = False
         self._local = threading.local()
+        self._exit_hooks: list = []
         self.stats = {"admitted": 0, "rejected_queue_full": 0, "rejected_timeout": 0}
 
     @property
@@ -54,6 +61,11 @@ class ComputeGate:
 
     def _retry_after(self) -> int:
         return max(1, int(self.wait_timeout_s // 3))
+
+    def add_exit_hook(self, hook) -> None:
+        """Run `hook()` after every outermost computation, while the gate is still held."""
+        if hook not in self._exit_hooks:
+            self._exit_hooks.append(hook)
 
     @contextmanager
     def slot(self) -> Iterator[None]:
@@ -85,12 +97,29 @@ class ComputeGate:
         self.stats["admitted"] += 1
         self._busy = True
         self._local.depth = 1
+        t0 = time.monotonic()
         try:
             yield
         finally:
+            meter = compute_meter.get()
+            if meter is not None:
+                meter.append(time.monotonic() - t0)
+            for hook in self._exit_hooks:           # maintenance that needs exclusive access (still holding)
+                try:
+                    hook()
+                except Exception:                    # never let maintenance fail a request
+                    logging.getLogger(__name__).exception("Compute gate exit hook failed")
             self._local.depth = 0
             self._busy = False
             self._lock.release()
+
+
+class SubBudgetExceeded(Exception):
+    """A sub-step ran out of its own time limit while the request still has budget left."""
+
+    def __init__(self, stage: str, budget_s: float):
+        super().__init__(f"{stage} gave up after {budget_s:g} s")
+        self.stage, self.budget_s = stage, budget_s
 
 
 class ComputeBudget:
@@ -118,6 +147,28 @@ class ComputeBudget:
         if b is None or b.deadline is None:
             return None
         return b.deadline - time.monotonic()
+
+    @classmethod
+    @contextmanager
+    def limited(cls, seconds: float, stage: str) -> Iterator[None]:
+        """Run a sub-step under a tighter deadline. Raises `SubBudgetExceeded` (not a `BudgetExceeded`) if the
+        sub-step's own limit expires first, so callers can give up on the step but continue the request; when
+        the request's overall deadline is what expired, plain `BudgetExceeded` propagates as usual."""
+        outer = cls.current()
+        sub = ComputeBudget(seconds)
+        if outer is not None and outer.deadline is not None and sub.deadline is not None \
+                and outer.deadline <= sub.deadline:
+            yield                                   # the overall deadline is the binding one
+            return
+        cls._local.budget = sub
+        try:
+            yield
+        except BudgetExceeded as e:
+            if outer is not None and outer.deadline is not None and time.monotonic() > outer.deadline:
+                raise
+            raise SubBudgetExceeded(stage, seconds) from e
+        finally:
+            cls._local.budget = outer
 
     @contextmanager
     def active(self) -> Iterator["ComputeBudget"]:

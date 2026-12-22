@@ -5,6 +5,7 @@ import os
 # Abuse limits are exercised by dedicated tests that set them explicitly; keep them out of the way elsewhere.
 os.environ.setdefault("VOYAGEIQ_API_RATE_LIMIT_PER_MINUTE", "0")
 os.environ.setdefault("VOYAGEIQ_WRITE_RATE_LIMIT_PER_MINUTE", "0")
+os.environ.setdefault("VOYAGEIQ_ROUTE_CLIENT_COMPUTE_SECONDS_PER_10MIN", "0")
 
 import pytest  # noqa: E402
 

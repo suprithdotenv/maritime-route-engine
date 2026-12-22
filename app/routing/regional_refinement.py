@@ -99,7 +99,9 @@ class RegionalRouteRefiner:
             valid_lon = (gx >= -180.0) & (gx < 180.0) & (gy > -90.0) & (gy < 90.0)
             gx, gy = gx[valid_lon], gy[valid_lon]
             wet = si.points_in_water(gx, gy) if len(gx) else np.zeros(0, dtype=bool)
-            for x, y in zip(gx[wet], gy[wet]):
+            for k, (x, y) in enumerate(zip(gx[wet], gy[wet])):
+                if k % 4096 == 0:
+                    ComputeBudget.check("regional refinement")
                 if not pt_ok(float(x), float(y)):
                     continue
                 node = (round(float(x), 4), round(float(y), 4))
@@ -113,6 +115,8 @@ class RegionalRouteRefiner:
             # 3. Connect local dense nodes
             max_connect_deg = step_deg * 1.8
             for i, n1 in enumerate(all_local_nodes):
+                if i % 64 == 0:
+                    ComputeBudget.check("regional refinement")
                 pt1 = Point(n1)
                 candidates = local_tree.query(pt1.buffer(max_connect_deg))
                 for c in candidates:
@@ -185,6 +189,7 @@ class RegionalRouteRefiner:
                 curr += 1
                 continue
 
+            ComputeBudget.check("route smoothing")
             next_idx = curr + 1
             max_lookahead = min(n - 1, curr + 8)
             for candidate in range(max_lookahead, curr + 1, -1):

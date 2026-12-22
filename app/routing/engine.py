@@ -22,7 +22,8 @@ import networkx as nx
 import numpy as np
 from pyproj import Geod
 
-from app.core.concurrency import BudgetExceeded, ComputeBudget, ComputeGate
+from app.core.lru import LRUCache
+from app.core.concurrency import SubBudgetExceeded, BudgetExceeded, ComputeBudget, ComputeGate
 from app.core.config import settings
 from app.geo.geometry import (
     geodesic_distance_km, route_total_distance_km, crosses_antimeridian, densify_geodesic_polyline,
@@ -59,6 +60,10 @@ MAX_SHARED_FRACTION = 0.6        # candidates sharing > 60% of their coarse leng
 MAX_REPAIR_ITERATIONS = 12       # coarse search repeats after removing edges that fail the exact check
 CONNECTOR_SEARCH_NODES = 6       # nearest graph nodes tried by the raster water-path connector
 CONNECTOR_SEARCH_KM = 900.0
+WATER_CACHE_SIZE = 200_000       # exact segment results (~0.5 KB each)
+CONNECTOR_CACHE_SIZE = 2_000     # harbour water paths for arbitrary points
+REFINED_REPAIR_MAX_SEGMENTS = 8  # more failing refined segments than this: use the coarse fallback
+REFINED_REPAIR_BUDGET_S = 10.0
 CONNECTOR_RESOLUTIONS = ((0.03, 0.3), (0.01, 0.15), (0.004, 0.06))
 OUTPUT_DENSIFY_KM = 20.0         # published geometry: straight (planar) pieces <= 20 km follow the geodesic
 
@@ -128,8 +133,9 @@ class RouteEngine:
         self.graph = graph or default_global_graph
         self.refiner = refiner or default_refiner
         self.validator = validator or default_validator
-        self._water_cache: Dict[frozenset, bool] = {}
-        self._connector_cache: Dict[tuple, list] = {}
+        # Bounded LRU caches: arbitrary user coordinates must not grow memory without limit (PRI-013).
+        self._water_cache = LRUCache(WATER_CACHE_SIZE)
+        self._connector_cache = LRUCache(CONNECTOR_CACHE_SIZE)   # precomputed port connectors are pinned
 
     # ------------------------------------------------------------ metadata
     def versions(self) -> Dict[str, Any]:
@@ -182,8 +188,7 @@ class RouteEngine:
         hit = self._water_cache.get(key)
         if hit is None:
             hit = self.spatial.segment_in_water_exact(u, v)
-            if len(self._water_cache) < 500_000:
-                self._water_cache[key] = hit
+            self._water_cache.put(key, hit)
         return hit
 
     def _segment_exactly_ok(self, u: LonLat, v: LonLat, constraints) -> bool:
@@ -207,18 +212,26 @@ class RouteEngine:
             _, _, dm = _GEOD.inv(np.full(len(arr), p[0]), np.full(len(arr), p[1]), arr[:, 0], arr[:, 1])
             order = np.argsort(dm)
             cached = []
-            for j in order[:CONNECTOR_SEARCH_NODES]:
-                ComputeBudget.check("harbour connection search")
-                if dm[j] > CONNECTOR_SEARCH_KM * 1000:
-                    break
-                path = repair_edge(self.spatial, p, nodes[j], resolutions=CONNECTOR_RESOLUTIONS, ok=policy,
-                                   max_cells=600_000)
-                if path:
-                    cached.append(path)
-                    if len(cached) >= 2:
-                        break
-            if len(self._connector_cache) < 2000:
-                self._connector_cache[key] = cached
+            # A cold search from a point deep in a fjord or archipelago can be very expensive. Give it its own
+            # limit so one pathological point fails fast (PORT_NOT_CONNECTABLE) instead of holding the
+            # serialised engine for the whole request budget. The (possibly empty) result is cached, so
+            # repeating the same point is cheap.
+            try:
+                with ComputeBudget.limited(settings.connector_search_budget_s, "harbour connection search"):
+                    for j in order[:CONNECTOR_SEARCH_NODES]:
+                        ComputeBudget.check("harbour connection search")
+                        if dm[j] > CONNECTOR_SEARCH_KM * 1000:
+                            break
+                        path = repair_edge(self.spatial, p, nodes[j], resolutions=CONNECTOR_RESOLUTIONS,
+                                           ok=policy, max_cells=600_000)
+                        if path:
+                            cached.append(path)
+                            if len(cached) >= 2:
+                                break
+            except SubBudgetExceeded:
+                logger.info("Harbour connection search for %s gave up after %.0f s (found %d path(s)).",
+                            p, settings.connector_search_budget_s, len(cached))
+            self._connector_cache.put(key, cached)
         reached = []
         for path in cached:
             if path[-1] not in G:
@@ -281,7 +294,7 @@ class RouteEngine:
         n = 0
         for e in data.get("entries", []):
             key = (round(float(e["point"][0]), 4), round(float(e["point"][1]), 4), "")
-            self._connector_cache[key] = [[(float(q[0]), float(q[1])) for q in path] for path in e["paths"]]
+            self._connector_cache.pin(key, [[(float(q[0]), float(q[1])) for q in path] for path in e["paths"]])
             n += 1
         return n
 
@@ -403,6 +416,12 @@ class RouteEngine:
             source = "refined" if len(leg) > 2 else "direct"
             chosen = refined
             if not report["is_valid"]:
+                repaired = self._repair_refined(refined, report, constraints)
+                if repaired is not None and route_total_distance_km(repaired) < route_total_distance_km(leg):
+                    rep_report = self.validator.validate_route(repaired, constraints=constraints, spatial=self.spatial)
+                    if rep_report["is_valid"]:
+                        chosen, report, source = repaired, rep_report, "refined_repaired"
+            if not report["is_valid"]:
                 fallback = self.validator.validate_route(leg, constraints=constraints, spatial=self.spatial)
                 if fallback["is_valid"]:
                     chosen, report, source = leg, fallback, "coarse_fallback"
@@ -431,6 +450,38 @@ class RouteEngine:
                                  {"invalid_segments": final_report["invalid_segments"][:10]})
         return {"coordinates": coords, "legs": legs_info, "validation": final_report, "warnings": warnings,
                 "regional_nodes": refine_nodes, "regional_edges": refine_edges}
+
+    def _repair_refined(self, refined: List[LonLat], report: Dict[str, Any], constraints) -> Optional[List[LonLat]]:
+        """Replace only the refined segments that failed exact validation by searched water paths.
+
+        Refinement links corridor nodes with sampled checks, so a few segments can clip a headland or an
+        island. Discarding the whole refined leg for that (falling back to the coarse 3.5° lattice path) made
+        short coastal routes much longer than necessary (Rotterdam→Hamburg 999 km instead of ~550 km, PRI-006).
+        Returns None if any failing segment cannot be repaired within its time limit."""
+        if report.get("checks", {}).get("sanity") != "passed":
+            return None                     # invalid coordinates are not repairable geometry
+        bad = {int(seg["segment_index"]) for seg in report.get("invalid_segments", [])}
+        if not bad or len(bad) > REFINED_REPAIR_MAX_SEGMENTS:
+            return None
+        policy = None
+        if constraints is not None and not constraints.is_empty:
+            policy = SegmentPolicy(segment_ok=constraints.segment_ok, point_blocked=constraints.points_blocked)
+        out: List[LonLat] = [refined[0]]
+        try:
+            with ComputeBudget.limited(REFINED_REPAIR_BUDGET_S, "refined segment repair"):
+                for i in range(len(refined) - 1):
+                    a, b = tuple(refined[i]), tuple(refined[i + 1])
+                    if i in bad:
+                        path = repair_edge(self.spatial, a, b, resolutions=CONNECTOR_RESOLUTIONS, ok=policy,
+                                           max_cells=600_000)
+                        if not path:
+                            return None
+                        out.extend(path[1:])
+                    else:
+                        out.append(b)
+        except SubBudgetExceeded:
+            return None
+        return out
 
     # ----------------------------------------------------------- public API
     def compute_route(
@@ -584,7 +635,14 @@ class RouteEngine:
         out = []
         for rank, (cand, fin) in enumerate(results):
             dist = route_total_distance_km(fin["coordinates"])
-            label = "Shortest distance" if rank == 0 else cand.label
+            # Refinement can make another candidate shorter than the coarse "shortest" one; only the route that is
+            # actually shortest after refinement carries that label (PRI-012).
+            if rank == 0:
+                label = "Shortest distance"
+            elif cand.strategy == "shortest":
+                label = "Primary corridor"
+            else:
+                label = cand.label
             expl = self._explain(cand, dist, ref_km, ref_passages, rank)
             out.append({
                 "id": f"cand_{uuid.uuid4().hex[:10]}",

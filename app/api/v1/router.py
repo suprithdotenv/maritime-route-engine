@@ -5,6 +5,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
 
+import numpy as np
+from pyproj import Geod
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -16,7 +18,7 @@ from app.api.v1.schemas import (
     ZoneUpdate,
 )
 from app.core.config import settings
-from app.core.security import _limited, require_write_access, route_limiter
+from app.core.security import _limited, fair_compute, require_write_access, route_limiter
 from app.core.status import engine_status
 from app.db.base import get_session
 from app.db.models import RouteSetRow
@@ -55,11 +57,17 @@ class RateLimiter:
     def _hits(self):          # kept for tests that reset the window
         return self.limiter._hits
 
-    def __call__(self, request: Request):
+    async def __call__(self, request: Request):
         _limited(self.limiter, request, "Route computation is limited to {limit} requests per minute.")
+        # Fair share of the serialised engine (PRI-001): held for the whole request, released after it.
+        async with fair_compute(request):
+            yield
 
 
 rate_limit = RateLimiter()
+
+MAX_VALIDATE_KM = 200_000          # five times round the Earth: far beyond any real voyage
+_GEOD = Geod(ellps="WGS84")
 
 
 def ensure_ready(engine: RouteEngine):
@@ -179,6 +187,13 @@ def validate_route(body: ValidateRequest, engine: RouteEngine = Depends(get_engi
     for lon, lat in body.coordinates:
         if not (-180 <= lon <= 180 and -90 <= lat <= 90):
             raise ApiError(422, "INVALID_GEOMETRY", "Coordinates must be [lon, lat] within WGS84 ranges.")
+    # Validation cost grows with total length (segments are densified every ~20 km), not just point count.
+    arr = np.asarray(body.coordinates, dtype=float)
+    _, _, d = _GEOD.inv(arr[:-1, 0], arr[:-1, 1], arr[1:, 0], arr[1:, 1])
+    total_km = float(np.sum(d)) / 1000.0
+    if total_km > MAX_VALIDATE_KM:
+        raise ApiError(422, "INVALID_GEOMETRY", f"Route is {total_km:,.0f} km long; at most {MAX_VALIDATE_KM:,.0f} km "
+                       "can be validated per request.", {"total_km": round(total_km), "max_km": MAX_VALIDATE_KM})
     constraints = ZoneService(db).constraint_set(body.constraints)
     report = engine.validate([tuple(c) for c in body.coordinates], constraints)
     report = json.loads(json.dumps(report, default=str))
@@ -271,6 +286,7 @@ def meta():
     from app.routing.chokepoints import CHOKEPOINTS
     return {
         "limits": {"max_waypoints": settings.max_waypoints, "max_validate_points": settings.max_validate_points,
+                   "max_validate_km": MAX_VALIDATE_KM,
                    "max_alternatives": 3, "refinement_levels": [1, 2, 3],
                    "route_rate_limit_per_minute": settings.route_rate_limit_per_minute,
                    "max_inline_zones": 50, "route_compute_budget_s": settings.route_compute_budget_s},

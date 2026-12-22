@@ -2,6 +2,7 @@ import logging
 import math
 from typing import List, Tuple, Dict, Any
 
+from app.core.concurrency import ComputeBudget
 from app.geo.spatial_index import spatial_index as default_spatial_index
 from app.geo.geometry import geodesic_distance_km
 
@@ -61,6 +62,8 @@ class RouteValidator:
 
         if checks["sanity"] == "passed":
             for i in range(len(route) - 1):
+                if i % 16 == 0:
+                    ComputeBudget.check("route validation")
                 p1, p2 = tuple(route[i]), tuple(route[i + 1])
                 seg_dist = geodesic_distance_km(p1, p2)
                 total_dist += seg_dist

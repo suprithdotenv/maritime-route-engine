@@ -29,6 +29,7 @@ from app.db.base import get_database  # noqa: E402
 from app.geo.artifacts import ArtifactError  # noqa: E402
 from app.geo.data_loader import data_loader  # noqa: E402
 from app.geo.spatial_index import spatial_index  # noqa: E402
+from app.routing.engine import compute_gate  # noqa: E402
 from app.routing.global_graph import global_graph  # noqa: E402
 from app.services.maintenance import prune_route_sets  # noqa: E402
 
@@ -42,6 +43,7 @@ def _preload():
     try:
         data_loader.load()
         spatial_index.initialize()
+        compute_gate.add_exit_hook(spatial_index.relieve_memory)     # bounded memory (PRI-003)
         global_graph.load_or_build()
         _load_port_connectors()
         engine_status.set("ready")
@@ -82,15 +84,15 @@ def _load_port_connectors():
 
 
 def _housekeeping(stop: threading.Event):
-    """Route-set retention sweep at startup and then hourly."""
+    """Route-set retention sweep at startup and then every 10 minutes."""
     while True:
         try:
             db = get_database()
             with db.SessionLocal() as s:
-                prune_route_sets(s, settings.route_set_retention_hours)
+                prune_route_sets(s, settings.route_set_retention_hours, max_rows=settings.route_set_max_rows)
         except Exception:
             logger.exception("Route-set retention sweep failed")
-        if stop.wait(3600):
+        if stop.wait(600):
             return
 
 
@@ -201,7 +203,7 @@ async def request_context(request: Request, call_next):
     try:
         length = request.headers.get("content-length")
         if length and length.isdigit() and int(length) > settings.max_body_bytes:   # QA-011 (fast path)
-            return JSONResponse(status_code=413, headers={"X-Request-ID": rid}, content={"error": {
+            return JSONResponse(status_code=413, headers={"X-Request-ID": rid, **_SECURITY_HEADERS}, content={"error": {
                 "code": "PAYLOAD_TOO_LARGE", "message": f"Request body exceeds {settings.max_body_bytes} bytes.",
                 "details": {}, "request_id": rid}})
         path = request.url.path
@@ -209,7 +211,8 @@ async def request_context(request: Request, call_next):
             try:
                 api_limiter.check(client_ip(request))
             except RateLimitExceeded as e:
-                return JSONResponse(status_code=429, headers={"X-Request-ID": rid, "Retry-After": str(e.retry_after_s)},
+                return JSONResponse(status_code=429, headers={"X-Request-ID": rid, "Retry-After": str(e.retry_after_s),
+                                                              **_SECURITY_HEADERS},
                                     content={"error": {"code": "RATE_LIMITED",
                                                        "message": f"Too many requests: {e.limit} per minute.",
                                                        "details": {"retry_after_s": e.retry_after_s, "scope": e.scope},

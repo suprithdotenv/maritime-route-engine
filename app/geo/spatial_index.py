@@ -1,5 +1,7 @@
 import logging
 import math
+import os
+import time
 from dataclasses import dataclass
 from typing import Tuple, Optional, Sequence
 
@@ -9,16 +11,28 @@ from shapely.geometry import Point, box, LineString
 from shapely.strtree import STRtree
 from shapely.ops import nearest_points
 
-from app.geo.data_loader import data_loader
+from app.geo.data_loader import _malloc_trim, data_loader
 from app.geo.geometry import (
     interpolate_geodesic,
     geodesic_distance_km,
     split_antimeridian,
     densify_geodesic_polyline,
 )
+from app.core.concurrency import ComputeBudget
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+
+def _rss_mb() -> Optional[float]:
+    try:
+        with open("/proc/self/statm") as f:
+            return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 2**20
+    except (OSError, ValueError, IndexError):
+        return None
+
+SEAM_CLIP_PAD_DEG = 0.01
+PREPARE_GEOMETRIES = os.environ.get("VOYAGEIQ_PREPARE_GEOMETRIES", "true").lower() == "true"   # benchmark toggle
 
 
 @dataclass
@@ -42,6 +56,7 @@ class SpatialIndex:
     def __init__(self, loader=data_loader, geometries: Optional[Sequence] = None):
         self.loader = loader
         self._tree: Optional[STRtree] = None
+        self.memory_resets = 0
         self._geometries: Optional[np.ndarray] = (
             np.asarray(geometries, dtype=object) if geometries is not None else None
         )
@@ -62,10 +77,32 @@ class SpatialIndex:
             self._geometries = np.asarray(self.loader.geometries, dtype=object)
         geoms = self._geometries
         logger.info(f"Building STRtree over {len(geoms)} water polygons...")
-        # Prepared geometries make the repeated predicate tests much faster.
-        shapely.prepare(geoms)
+        if PREPARE_GEOMETRIES:
+            shapely.prepare(geoms)
         self._tree = STRtree(geoms)
         logger.info("STRtree built successfully.")
+
+    def relieve_memory(self, threshold_mb: Optional[float] = None) -> bool:
+        """Drop the lazily built prepared-geometry indexes when the process grows past `threshold_mb`.
+
+        GEOS builds an index inside a prepared polygon the first time it is used for `covers`; across many
+        coastlines these indexes alone grew RSS from 3.6 GB to 7.7 GB in a full sweep, so a long-running
+        server would eventually hit its memory limit. They are only a cache: re-preparing is cheap (~0.7 s)
+        and indexes rebuild on demand. Must run with exclusive access (a compute-gate exit hook)."""
+        threshold_mb = settings.prepared_reset_rss_mb if threshold_mb is None else threshold_mb
+        if not threshold_mb or self._tree is None or not PREPARE_GEOMETRIES:
+            return False
+        rss_mb = _rss_mb()
+        if rss_mb is None or rss_mb < threshold_mb:
+            return False
+        t0 = time.monotonic()
+        shapely.destroy_prepared(self._geometries)
+        shapely.prepare(self._geometries)
+        _malloc_trim()
+        self.memory_resets += 1
+        logger.warning("RSS %.0f MB exceeded %.0f MB: reset prepared geometry indexes in %.2f s, RSS now %.0f MB.",
+                       rss_mb, threshold_mb, time.monotonic() - t0, _rss_mb() or -1)
+        return True
 
     @property
     def is_ready(self) -> bool:
@@ -135,6 +172,9 @@ class SpatialIndex:
         tested with `covers` against a single candidate first (fast path) and otherwise against the
         union of all candidates (handles split-tile seams).
         """
+        # Every expensive search (connectors, refinement, validation) runs through here, so this is where a
+        # request's compute budget is enforced reliably. No-op when no budget is active.
+        ComputeBudget.check("exact water check")
         dense = densify_geodesic_polyline([p1, p2], max_step_km=piece_km)
         for part in split_antimeridian(dense):
             for i in range(len(part) - 1):
@@ -160,7 +200,12 @@ class SpatialIndex:
         geoms = geoms[shapely.intersects(geoms, line)]
         if len(geoms) < 2:
             return False
-        merged = shapely.union_all(geoms)
+        # Only the polygons' parts near the line matter: clip each to the line's padded bounding box before
+        # merging. Unioning whole coastline tiles took ~0.5 s per call on complex coasts (Baltic), dominating
+        # cold harbour searches; the line lies strictly inside the box, so coverage is unchanged.
+        x0, y0, x1, y1 = line.bounds
+        clip = box(x0 - SEAM_CLIP_PAD_DEG, y0 - SEAM_CLIP_PAD_DEG, x1 + SEAM_CLIP_PAD_DEG, y1 + SEAM_CLIP_PAD_DEG)
+        merged = shapely.union_all(shapely.intersection(geoms, clip))
         return bool(merged.covers(line))
 
     # --------------------------------------------------------------- snapping

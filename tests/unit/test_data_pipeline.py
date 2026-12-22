@@ -84,5 +84,29 @@ def test_failed_update_leaves_installed_version_untouched(served, local_cache):
     (remote / "global_graph.pickle").write_bytes(b"C" * 301)          # corrupted in transit/storage
     with pytest.raises(SystemExit):
         data_pipeline.main(["fetch", "--base-url", url, "--allow-http"])
-    assert {p.name: p.read_bytes() for p in local_cache.iterdir()} == installed
+    current = {p.name: p.read_bytes() for p in local_cache.iterdir() if not p.name.endswith(".staged")}
+    assert current == installed
     assert data_pipeline.main(["verify"]) == 0
+    # The verified parquet download was kept for the next attempt; once the bucket is fixed it is reused.
+    assert (local_cache / "water_polygons.parquet.staged").exists()
+    (remote / "global_graph.pickle").write_bytes(b"N" * 301)
+    assert data_pipeline.main(["fetch", "--base-url", url, "--allow-http"]) == 0
+    assert (local_cache / "water_polygons.parquet").read_bytes() == b"Q" * 6000
+    assert not list(local_cache.glob("*.staged"))
+    assert data_pipeline.main(["verify"]) == 0
+
+
+def test_manifest_pin(served, local_cache):
+    remote, url, _ = served
+    good = artifacts.sha256_file(remote / artifacts.MANIFEST_NAME)
+    with pytest.raises(SystemExit) as e:
+        data_pipeline.main(["fetch", "--base-url", url, "--allow-http", "--manifest-sha256", "0" * 64])
+    assert "does not match" in str(e.value)
+    assert not (local_cache / "water_polygons.parquet").exists()
+    assert data_pipeline.main(["fetch", "--base-url", url, "--allow-http", "--manifest-sha256", good]) == 0
+
+
+def test_download_refuses_plain_http_requests_including_redirects(tmp_path):
+    with pytest.raises(SystemExit) as e:
+        data_pipeline._download("http://127.0.0.1:9/x", tmp_path / "x", require_https=True)
+    assert "non-HTTPS" in str(e.value)

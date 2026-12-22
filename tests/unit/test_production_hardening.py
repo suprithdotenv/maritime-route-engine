@@ -16,10 +16,11 @@ from fastapi.testclient import TestClient
 
 import app.db.base as dbbase
 from app.api.v1.router import get_engine, rate_limit
-from app.core.concurrency import BudgetExceeded, ComputeBudget, ComputeGate, EngineBusy
+from app.core.concurrency import (BudgetExceeded, ComputeBudget, ComputeGate, EngineBusy, SubBudgetExceeded,
+                                  compute_meter)
 from app.core.config import Settings, settings
-from app.core.ratelimit import SlidingWindowLimiter
-from app.core.security import api_limiter, write_limiter
+from app.core.ratelimit import ClientComputeQuota, RateLimitExceeded, SlidingWindowLimiter
+from app.core.security import api_limiter, client_ip, compute_quota, write_limiter
 from app.db.base import Database
 from app.geo import artifacts
 from app.geo.artifacts import ArtifactError
@@ -108,6 +109,26 @@ def test_engine_budget_exceeded_raises(world):
     eng = RouteEngine(spatial=si, graph=graph, budget_s=1e-6, gate=ComputeGate())
     with pytest.raises(BudgetExceeded):
         eng.generate_candidates(ORIGIN, DEST, max_alternatives=1)
+
+
+def test_validation_stops_within_budget(world):
+    """PRI-002: a 20,000-point validation used to run to completion past the budget (65 s for 60 s)."""
+    si, graph, _ = world
+    eng = RouteEngine(spatial=si, graph=graph, budget_s=0.3, gate=ComputeGate())
+    # Long open-water zig-zag in the synthetic world: every segment needs an exact water check.
+    coords = [(-30.0 + (i % 200) * 0.3, 30.0 + (i % 2) * 0.5) for i in range(20000)]
+    t = time.monotonic()
+    with pytest.raises(BudgetExceeded):
+        eng.validate(coords)
+    assert time.monotonic() - t < 0.3 + 0.5          # stops promptly, not after the whole route
+
+
+def test_budget_is_checked_inside_exact_water_test(world):
+    si, _, _ = world
+    with ComputeBudget(1e-9).active():
+        time.sleep(0.001)
+        with pytest.raises(BudgetExceeded):
+            si.segment_in_water_exact((-20.0, 30.0), (20.0, 30.0))
 
 
 def test_concurrent_requests_do_not_crash_process():
@@ -423,3 +444,130 @@ def test_preload_failure_is_reported_not_crashing(monkeypatch):
     main._preload()
     assert engine_status.state == "failed" and engine_status.reason_code == "WATER_POLYGONS_MISSING"
     engine_status.set("starting")
+
+
+# ------------------------------------------------------------------ fair share (PRI-001)
+def test_client_quota_limits_concurrency_and_compute_time():
+    q = ClientComputeQuota(lambda: 10.0, lambda: 1, window_s=600)
+    q.acquire("a", now=0)
+    with pytest.raises(RateLimitExceeded) as e:
+        q.acquire("a", now=1)                      # one in flight per client
+    assert e.value.scope == "route concurrency"
+    q.acquire("b", now=1)                          # other clients are unaffected
+    q.release("b", 1.0, now=2)
+    q.release("a", 9.5, now=10)
+    q.acquire("a", now=11)                         # 9.5 s used < 10 s
+    q.release("a", 1.0, now=12)
+    with pytest.raises(RateLimitExceeded) as e:
+        q.acquire("a", now=13)                     # 10.5 s used >= 10 s
+    assert e.value.scope == "route compute time"
+    assert e.value.retry_after_s == 597            # the 9.5 s entry (t=10) leaves the window at t=610
+    q.acquire("a", now=611)                        # back under quota once old usage expires
+    q.acquire("b", now=611)
+
+
+def test_gate_meters_only_time_holding_the_engine():
+    gate = ComputeGate(max_waiting=4, wait_timeout_s=5)
+    holding, release = threading.Event(), threading.Event()
+
+    def holder():
+        with gate.slot():
+            holding.set()
+            release.wait(5)
+
+    t = threading.Thread(target=holder)
+    t.start()
+    holding.wait(5)
+    threading.Timer(0.3, release.set).start()
+    meter = []
+    token = compute_meter.set(meter)
+    try:
+        with gate.slot():                          # waits ~0.3 s for the holder, then computes ~0.05 s
+            time.sleep(0.05)
+    finally:
+        compute_meter.reset(token)
+    t.join()
+    assert len(meter) == 1 and 0.04 < meter[0] < 0.25
+
+
+def test_api_charges_compute_time_and_enforces_per_client_limits(client, monkeypatch):
+    compute_quota.clear()
+    rate_limit._hits.clear()
+    monkeypatch.setattr(settings, "route_client_compute_s_per_10min", 1000.0)
+    r = client.post("/api/v1/routes/candidates", json=_route_body())
+    assert r.status_code == 200
+    used = sum(s for _, s in compute_quota._used["testclient"])
+    assert 0 < used < 60                           # the request context reached the gate in the worker thread
+
+    compute_quota.acquire("testclient")            # a computation of this client is still running
+    try:
+        r = client.post("/api/v1/routes/candidates", json=_route_body())
+        assert r.status_code == 429
+        assert r.json()["error"]["details"]["scope"] == "route concurrency"
+    finally:
+        compute_quota.release("testclient", 0.0)
+
+    compute_quota.release("testclient", 2000.0)    # pretend this client already used its share
+    compute_quota._in_flight.clear()
+    r = client.post("/api/v1/routes/candidates", json=_route_body())
+    assert r.status_code == 429 and int(r.headers["Retry-After"]) > 0
+    assert r.json()["error"]["details"]["scope"] == "route compute time"
+    compute_quota.clear()
+
+
+def test_ipv6_clients_share_a_key_per_64():
+    class R:
+        def __init__(self, host):
+            self.client = type("C", (), {"host": host})()
+    assert client_ip(R("2001:db8:1:2::1")) == client_ip(R("2001:db8:1:2:ffff::9")) == "2001:db8:1:2::/64"
+    assert client_ip(R("2001:db8:1:3::1")) != client_ip(R("2001:db8:1:2::1"))
+    assert client_ip(R("::ffff:203.0.113.7")) == "203.0.113.7"
+    assert client_ip(R("203.0.113.7")) == "203.0.113.7"
+
+
+def test_sub_budget_gives_up_on_a_step_but_not_the_request():
+    with ComputeBudget(5.0).active():
+        with pytest.raises(SubBudgetExceeded):
+            with ComputeBudget.limited(0.01, "step"):
+                time.sleep(0.02)
+                ComputeBudget.check("step")
+        ComputeBudget.check("after")               # the request's own budget is intact and restored
+        assert ComputeBudget.remaining() > 4
+    with ComputeBudget(0.01).active():             # overall deadline binding: plain BudgetExceeded
+        with pytest.raises(BudgetExceeded):
+            with ComputeBudget.limited(10.0, "step"):
+                time.sleep(0.02)
+                ComputeBudget.check("step")
+
+
+def test_validate_rejects_absurdly_long_polylines(client):
+    rate_limit._hits.clear()
+    zigzag = [[-170.0 if i % 2 else 170.0, 0.0] for i in range(200)]    # ~6.6 million km back and forth
+    r = client.post("/api/v1/routes/validate", json={"coordinates": zigzag})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "INVALID_GEOMETRY"
+    assert r.json()["error"]["details"]["max_km"] == 200_000
+    assert client.get("/api/v1/meta").json()["limits"]["max_validate_km"] == 200_000
+
+
+# ------------------------------------------------------------------ bounded memory (PRI-003)
+def test_gate_exit_hooks_run_while_holding_the_gate():
+    gate = ComputeGate()
+    seen = []
+    gate.add_exit_hook(lambda: seen.append(gate.busy))
+    gate.add_exit_hook(lambda: 1 / 0)                 # a failing hook never fails the request
+    with gate.slot():
+        with gate.slot():                              # re-entrant inner slot: hooks only after the outermost
+            pass
+        assert seen == []
+    assert seen == [True]
+
+
+def test_prepared_index_reset_keeps_answers_identical():
+    from shapely.geometry import box
+    from app.geo.spatial_index import SpatialIndex
+    si = SpatialIndex.from_geometries([box(0, 0, 10, 10), box(10, 0, 20, 10)])
+    before = [si.segment_in_water_exact((1, 1), (19, 9)), si.segment_in_water_exact((1, 1), (25, 9))]
+    assert si.relieve_memory(threshold_mb=1) is True and si.memory_resets == 1
+    assert [si.segment_in_water_exact((1, 1), (19, 9)), si.segment_in_water_exact((1, 1), (25, 9))] == before
+    assert si.relieve_memory(threshold_mb=10 ** 9) is False
+    assert si.relieve_memory(threshold_mb=0) is False

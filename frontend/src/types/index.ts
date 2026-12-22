@@ -154,7 +154,7 @@ export interface Leg {
   from: Position;
   to: Position;
   distance_km: number;
-  geometry_source: 'refined' | 'direct' | 'coarse_fallback' | string;
+  geometry_source: 'refined' | 'refined_repaired' | 'direct' | 'coarse_fallback' | string;
   points: number;
 }
 

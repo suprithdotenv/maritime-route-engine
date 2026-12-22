@@ -102,7 +102,8 @@ class Settings(BaseModel):
     log_level: str = Field(default_factory=lambda: _env("VOYAGEIQ_LOG_LEVEL", "INFO").upper())
     log_format: str = Field(default_factory=lambda: _env(
         "VOYAGEIQ_LOG_FORMAT", "json" if IS_PRODUCTION else "text").lower())  # text | json
-    enable_api_docs: bool = Field(default_factory=lambda: _env_bool("VOYAGEIQ_ENABLE_API_DOCS", True))
+    # Interactive docs reveal the full API surface; opt in on public deployments (PRI-016).
+    enable_api_docs: bool = Field(default_factory=lambda: _env_bool("VOYAGEIQ_ENABLE_API_DOCS", not IS_PRODUCTION))
     enable_debug_endpoints: bool = Field(default_factory=lambda: _env_bool(
         "VOYAGEIQ_ENABLE_DEBUG_ENDPOINTS", not IS_PRODUCTION))
     serve_frontend: bool = Field(default_factory=lambda: _env_bool("VOYAGEIQ_SERVE_FRONTEND", True))
@@ -126,11 +127,25 @@ class Settings(BaseModel):
     # Route computations share one in-process spatial index whose prepared GEOS geometries are not safe for
     # concurrent use (they crash the process), so computations are serialised through a gate.
     route_queue_max: int = Field(default_factory=lambda: _env_int("VOYAGEIQ_ROUTE_QUEUE_MAX", 8))
-    route_queue_timeout_s: float = Field(default_factory=lambda: _env_float("VOYAGEIQ_ROUTE_QUEUE_TIMEOUT_S", 30.0))
+    # Longer than the compute budget, so a request queued behind one maximal computation still gets served.
+    route_queue_timeout_s: float = Field(default_factory=lambda: _env_float("VOYAGEIQ_ROUTE_QUEUE_TIMEOUT_S", 75.0))
+    # Per-client fair share of the serialised engine: computations in flight or queued, and compute seconds
+    # used per 10 minutes (0 disables either limit).
+    route_client_concurrency: int = Field(default_factory=lambda: _env_int("VOYAGEIQ_ROUTE_CLIENT_CONCURRENCY", 1))
+    route_client_compute_s_per_10min: float = Field(
+        default_factory=lambda: _env_float("VOYAGEIQ_ROUTE_CLIENT_COMPUTE_SECONDS_PER_10MIN", 120.0))
+    # Cold harbour water-path searches for one point give up after this long (PORT_NOT_CONNECTABLE).
+    # Reset GEOS prepared-geometry indexes when the API process exceeds this RSS (0 = never). Keep it ~1 GB
+    # below the container memory limit.
+    prepared_reset_rss_mb: float = Field(default_factory=lambda: _env_float("VOYAGEIQ_PREPARED_RESET_RSS_MB", 5000.0))
+    connector_search_budget_s: float = Field(
+        default_factory=lambda: _env_float("VOYAGEIQ_CONNECTOR_SEARCH_BUDGET_S", 30.0))
     route_compute_budget_s: float = Field(default_factory=lambda: _env_float("VOYAGEIQ_ROUTE_COMPUTE_BUDGET_S", 60.0))
     max_waypoints: int = 10
     max_body_bytes: int = Field(default_factory=lambda: _env_int("VOYAGEIQ_MAX_BODY_BYTES", 2 * 1024 * 1024))
     max_validate_points: int = 20000
+    # Hard cap on stored route sets (oldest unreferenced pruned every 10 min); ~20 KB-170 KB each.
+    route_set_max_rows: int = Field(default_factory=lambda: _env_int("VOYAGEIQ_ROUTE_SET_MAX_ROWS", 20000))
     route_set_retention_hours: float = Field(default_factory=lambda: _env_float(
         "VOYAGEIQ_ROUTE_SET_RETENTION_HOURS", 72.0))
 
