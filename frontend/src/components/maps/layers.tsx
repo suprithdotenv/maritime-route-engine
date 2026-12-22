@@ -11,13 +11,13 @@ export const PORT_HIT = 'ports-hit';
 export const ROUTE_HIT = 'routes-hit';
 
 const C = {
-  route: '#5ed3e6',
-  routeCasing: '#03121f',
-  alt: '#5b7690',
-  prev: '#8aa0b6',
-  zone: '#f06d5b',
-  zoneOff: '#6c7f92',
-  port: '#5ed3e6',
+  route: '#0E6E9E',
+  routeCasing: '#FFFFFF',
+  alt: '#6F93AB',
+  prev: '#9AAFBD',
+  zone: '#D64A3A',
+  zoneOff: '#9AA9B4',
+  port: '#267DA8',
 };
 
 // ------------------------------------------------------------------ ports
@@ -42,8 +42,8 @@ export function PortsLayer({ map, ports, selectedId, onClick }: { map: MapInstan
       id: 'ports-dot', type: 'circle', source: 'ports',
       paint: {
         'circle-radius': ['case', ['get', 'selected'], 5, 3.5],
-        'circle-color': ['case', ['get', 'selected'], '#ffffff', C.port],
-        'circle-stroke-color': '#03121f', 'circle-stroke-width': 1.2,
+        'circle-color': ['case', ['get', 'selected'], '#173B50', C.port],
+        'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 1.2,
       },
     },
     {
@@ -52,7 +52,7 @@ export function PortsLayer({ map, ports, selectedId, onClick }: { map: MapInstan
         'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.1],
         'text-anchor': 'top', 'text-optional': true, 'text-max-width': 9,
       },
-      paint: { 'text-color': '#d7e6f3', 'text-halo-color': 'rgba(3,10,19,0.9)', 'text-halo-width': 1.3 },
+      paint: { 'text-color': '#173B50', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.4 },
     },
     { id: PORT_HIT, type: 'circle', source: 'ports', paint: { 'circle-radius': 12, 'circle-opacity': 0 } },
   ]);
@@ -177,10 +177,10 @@ export function SnapLayer({ map, snapping }: { map: MapInstance | null; snapping
     ]),
   }), [snapping]);
   useGeoJson(map, ready, 'snaps', data, [
-    { id: 'snap-link', type: 'line', source: 'snaps', filter: ['==', ['get', 'kind'], 'link'], paint: { 'line-color': '#c9d6e3', 'line-width': 1.5, 'line-dasharray': [2, 2] } },
+    { id: 'snap-link', type: 'line', source: 'snaps', filter: ['==', ['get', 'kind'], 'link'], paint: { 'line-color': '#5F7686', 'line-width': 1.5, 'line-dasharray': [2, 2] } },
     {
       id: 'snap-pt', type: 'circle', source: 'snaps', filter: ['==', ['get', 'kind'], 'snap'],
-      paint: { 'circle-radius': 4, 'circle-color': '#03121f', 'circle-stroke-color': '#e6edf5', 'circle-stroke-width': 1.8 },
+      paint: { 'circle-radius': 4, 'circle-color': '#FFFFFF', 'circle-stroke-color': '#173B50', 'circle-stroke-width': 1.8 },
     },
   ]);
   useHoverPopup(map, ready, ['snap-pt'], (f) => `<div class="viq-tip-sub">${esc(String(f.properties.text))}</div>`);

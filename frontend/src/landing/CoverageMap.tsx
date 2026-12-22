@@ -2,11 +2,13 @@ import { useEffect, useRef } from 'react';
 import { maplibregl } from '../components/maps/maplibre';
 import { buildStyle } from '../components/maps/style';
 import { esc, unwrap, type FC } from '../components/maps/overlay';
-import type { MetaPassage, Port } from '../types';
+import type { MetaPassage } from '../types';
+
+export interface MapPort { name: string; country: string; lon: number; lat: number; region: string; harbor_size?: string | null }
 import { SHOWCASE } from './showcase';
 
 interface Props {
-  ports: Port[];
+  ports: MapPort[];
   passages: MetaPassage[];
   onFailed: () => void;
 }
@@ -46,7 +48,7 @@ export default function CoverageMap({ ports, passages, onFailed }: Props) {
         features: SHOWCASE.routes.map((r) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: unwrap(r.coordinates) } })),
       };
       map.addSource('routes', { type: 'geojson', data: routes });
-      map.addLayer({ id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#5ed3e6', 'line-width': 1.2, 'line-opacity': 0.45 } });
+      map.addLayer({ id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0E6E9E', 'line-width': 1.4, 'line-opacity': 0.55 } });
 
       const corridors: FC = {
         type: 'FeatureCollection',
@@ -60,17 +62,17 @@ export default function CoverageMap({ ports, passages, onFailed }: Props) {
       map.addLayer({
         id: 'corridors', type: 'circle', source: 'corridors',
         paint: {
-          'circle-radius': 9, 'circle-color': ['case', ['get', 'supported'], 'rgba(242,184,75,0.18)', 'rgba(140,160,180,0.12)'],
-          'circle-stroke-color': ['case', ['get', 'supported'], '#f2b84b', '#6c7f92'], 'circle-stroke-width': 1.5,
+          'circle-radius': 10, 'circle-color': ['case', ['get', 'supported'], 'rgba(185,229,218,0.55)', 'rgba(154,169,180,0.18)'],
+          'circle-stroke-color': ['case', ['get', 'supported'], '#1E8A66', '#9AA9B4'], 'circle-stroke-width': 1.8,
         },
       });
 
       const pts: FC = {
         type: 'FeatureCollection',
-        features: ports.map((p) => ({ type: 'Feature', properties: { name: p.name, country: p.country, region: p.region }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } })),
+        features: ports.map((p) => ({ type: 'Feature', properties: { name: p.name, country: p.country, region: p.region, big: p.harbor_size === 'Large' || p.harbor_size === 'Medium' }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } })),
       };
       map.addSource('ports', { type: 'geojson', data: pts });
-      map.addLayer({ id: 'ports', type: 'circle', source: 'ports', paint: { 'circle-radius': 3.5, 'circle-color': '#5ed3e6', 'circle-stroke-color': '#03121f', 'circle-stroke-width': 1.2 } });
+      map.addLayer({ id: 'ports', type: 'circle', source: 'ports', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 0.3, ['case', ['get', 'big'], 3, 1.8], 5, ['case', ['get', 'big'], 6, 3.5]], 'circle-color': '#267DA8', 'circle-opacity': ['case', ['get', 'big'], 0.95, 0.55], 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': ['case', ['get', 'big'], 1, 0.4] } });
 
       const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'viq-popup', offset: 10 });
       const show = (html: (p: Record<string, unknown>) => string) => (e: maplibregl.MapLayerMouseEvent) => {

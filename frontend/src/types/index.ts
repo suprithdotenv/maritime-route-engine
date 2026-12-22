@@ -264,6 +264,8 @@ export interface ValidationResponse extends ValidationReport {
 }
 
 // ------------------------------------------------------------------- ports
+export type PortCategory = 'container' | 'cargo' | 'energy-terminal' | 'naval' | 'fishing' | 'ferry' | 'river-port' | 'seaport';
+
 export interface Port {
   id: string;
   name: string;
@@ -272,11 +274,31 @@ export interface Port {
   lat: number;
   region: string;
   notes?: string | null;
+  country_code?: string;
+  sea?: string;
+  category?: PortCategory;
+  harbor_size?: string;
+  harbor_type?: string;
+  unlocode?: string;
+  wpi_number?: number;
+  alternate_name?: string;
+  also_known_as?: string[];
+  /** Wikidata item matched to this port. */
+  wikidata?: string;
+  website?: string;
+  /** Wikimedia Commons file name linked to the port's Wikidata item. */
+  image?: string;
+  /** The image was checked by hand to show this port. */
+  image_reviewed?: boolean;
+  commons_category?: string;
+  position_source?: string;
+  aliases?: string[];
 }
 
 export interface PortListResponse {
   catalogue_version: string;
   provenance: string;
+  total?: number;
   ports: Port[];
 }
 

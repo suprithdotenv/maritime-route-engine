@@ -16,7 +16,7 @@ interface Props {
 
 const Action: React.FC<{ icon: React.ReactNode; label: string; primary?: boolean; onClick: () => void }> = ({ icon, label, primary, onClick }) => (
   <button type="button" onClick={onClick} className="group flex w-20 flex-col items-center gap-1.5">
-    <span className={`flex h-10 w-10 items-center justify-center rounded-full border ${primary ? 'border-accent bg-accent text-abyss group-hover:bg-accent-strong' : 'border-line bg-panel text-accent group-hover:bg-white/[0.06]'}`}>{icon}</span>
+    <span className={`flex h-10 w-10 items-center justify-center rounded-full border ${primary ? 'border-accent bg-accent text-abyss group-hover:bg-accent-strong' : 'border-line bg-panel text-accent group-hover:bg-ink/[0.06]'}`}>{icon}</span>
     <span className="text-center text-[12px] leading-tight text-accent">{label}</span>
   </button>
 );
@@ -35,7 +35,7 @@ export const PlaceCard: React.FC<Props> = ({ port, provenance, catalogueVersion,
 
   return (
     <div className="pb-6">
-      <div className="relative h-48 w-full bg-white/10 sm:h-60">
+      <div className="relative h-48 w-full bg-ink/10 sm:h-60">
         {hero === undefined && <div className="skeleton h-full w-full rounded-none" />}
         {hero && (
           <button type="button" onClick={onPortView} className="h-full w-full" title="Open Port View">
@@ -72,7 +72,7 @@ export const PlaceCard: React.FC<Props> = ({ port, provenance, catalogueVersion,
       </ul>
 
       {provenance && (
-        <p className="mx-6 mt-3 rounded-lg bg-white/[0.03] p-3 text-[11px] leading-snug text-muted">
+        <p className="mx-6 mt-3 rounded-lg bg-ink/[0.03] p-3 text-[11px] leading-snug text-muted">
           <span className="font-medium text-ink">Catalogue {catalogueVersion}:</span> {provenance}
         </p>
       )}

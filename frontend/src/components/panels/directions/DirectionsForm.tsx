@@ -97,7 +97,7 @@ export const DirectionsForm: React.FC<Props> = (p) => {
       <div className="flex items-center justify-between">
         <h2 className="text-[15px] font-semibold text-ink">Plan a sea route</h2>
         {(p.origin || p.destination || p.stops.length > 0) && (
-          <button type="button" onClick={p.onReset} className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs text-muted transition-colors hover:bg-white/5 hover:text-ink">
+          <button type="button" onClick={p.onReset} className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs text-muted transition-colors hover:bg-ink/5 hover:text-ink">
             <RotateCcw className="h-3.5 w-3.5" /> Reset
           </button>
         )}
@@ -134,7 +134,7 @@ export const DirectionsForm: React.FC<Props> = (p) => {
         </div>
         {p.stops.length === 0 && (
           <button type="button" onClick={p.onSwap} disabled={!p.origin && !p.destination}
-            className="flex w-9 items-center justify-center self-center rounded-lg text-muted transition-colors hover:bg-white/5 hover:text-ink disabled:opacity-30"
+            className="flex w-9 items-center justify-center self-center rounded-lg text-muted transition-colors hover:bg-ink/5 hover:text-ink disabled:opacity-30"
             title="Swap origin and destination" aria-label="Swap origin and destination">
             <ArrowUpDown className="h-[18px] w-[18px]" />
           </button>
@@ -171,7 +171,7 @@ export const DirectionsForm: React.FC<Props> = (p) => {
               options={[[1, 'Standard'], [2, 'Fine'], [3, 'Finest']] as const} />
             <p className="-mt-2 text-[11px] leading-relaxed text-faint">Finer detail follows coastlines more closely and takes longer to compute.</p>
             <label className="flex cursor-pointer items-start gap-3">
-              <input type="checkbox" checked={o.avoidZones} onChange={(e) => set({ avoidZones: e.target.checked })} className="mt-0.5 h-4 w-4 accent-[#5ed3e6]" />
+              <input type="checkbox" checked={o.avoidZones} onChange={(e) => set({ avoidZones: e.target.checked })} className="mt-0.5 h-4 w-4 accent-[#267DA8]" />
               <span className="text-[13px] text-ink">
                 Avoid exclusion zones <span className="text-muted">({p.zonesInForce} in force)</span>
                 <button type="button" onClick={p.onOpenZones} className="ml-2 text-xs text-accent hover:underline">Manage zones</button>
@@ -185,7 +185,7 @@ export const DirectionsForm: React.FC<Props> = (p) => {
         <button
           type="submit"
           disabled={!canCalc}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-abyss shadow-[0_8px_24px_-10px_rgba(94,211,230,0.7)] transition-all hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-faint disabled:shadow-none"
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-abyss shadow-[0_8px_24px_-10px_rgba(38,125,168,0.45)] transition-all hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-ink/10 disabled:text-faint disabled:shadow-none"
         >
           {p.calculating ? <><Loader2 className="h-4 w-4 animate-spin" /> Calculating…</> : <><RouteIcon className="h-4 w-4" /> {p.hasResult ? (p.stale ? 'Recalculate route' : 'Calculate again') : 'Calculate route'}</>}
         </button>

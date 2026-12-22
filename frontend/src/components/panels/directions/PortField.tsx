@@ -121,7 +121,7 @@ export const PortField: React.FC<Props> = ({ value, placeholder, label, onChange
           {sub && <div className="truncate font-mono text-[10.5px] text-faint">{sub}</div>}
         </div>
         {value && onClear && !focused && !picking && (
-          <button type="button" onClick={onClear} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-faint hover:bg-white/5 hover:text-ink" aria-label={`Clear ${label.toLowerCase()}`}>
+          <button type="button" onClick={onClear} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-faint hover:bg-ink/5 hover:text-ink" aria-label={`Clear ${label.toLowerCase()}`}>
             <X className="h-3.5 w-3.5" />
           </button>
         )}
@@ -144,9 +144,9 @@ export const PortField: React.FC<Props> = ({ value, placeholder, label, onChange
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => setActive(i)}
                 onClick={o.pick}
-                className={`flex w-full items-center gap-3 px-3.5 py-2 text-left ${i === sel ? 'bg-white/[0.06]' : ''}`}
+                className={`flex w-full items-center gap-3 px-3.5 py-2 text-left ${i === sel ? 'bg-ink/[0.06]' : ''}`}
               >
-                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${o.group === 'Catalogue ports' ? 'bg-accent/10 text-accent' : 'bg-white/5 text-muted'}`}>{o.icon}</span>
+                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${o.group === 'Catalogue ports' ? 'bg-accent/10 text-accent' : 'bg-ink/5 text-muted'}`}>{o.icon}</span>
                 <span className="min-w-0">
                   <span className="block truncate text-sm text-ink">{o.title}</span>
                   <span className="block truncate text-xs text-muted">{o.detail}</span>

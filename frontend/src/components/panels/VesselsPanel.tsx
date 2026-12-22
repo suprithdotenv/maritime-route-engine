@@ -24,7 +24,7 @@ export const VesselsPanel: React.FC<Props> = ({ vessels, loading, error, onCreat
   return (
     <div className="space-y-3 p-4">
       <div className="flex items-center gap-2">
-        <button type="button" onClick={onBack} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/[0.06]" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
+        <button type="button" onClick={onBack} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-ink/[0.06]" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
         <h2 className="text-lg text-ink">Vessels</h2>
       </div>
       <p className="text-xs text-muted">Vessel profiles drive ETA, fuel and CO₂ estimates.{localMode ? ' Profiles you add are stored only in this browser.' : ''}</p>
@@ -52,7 +52,7 @@ export const VesselsPanel: React.FC<Props> = ({ vessels, loading, error, onCreat
                 setRowErr(null);
                 try { await onDelete(v); } catch (e) { setRowErr(toApiError(e)); } finally { setBusy(null); }
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-white/[0.06] hover:text-danger"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-ink/[0.06] hover:text-danger"
               aria-label="Delete vessel"
             >
               {busy === v.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
@@ -63,7 +63,7 @@ export const VesselsPanel: React.FC<Props> = ({ vessels, loading, error, onCreat
       {adding ? (
         <VesselForm onCreate={onCreate} onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
       ) : (
-        <button type="button" onClick={() => setAdding(true)} className="flex h-9 items-center gap-2 rounded-full border border-line px-4 text-sm font-medium text-accent hover:bg-white/[0.06]">
+        <button type="button" onClick={() => setAdding(true)} className="flex h-9 items-center gap-2 rounded-full border border-line px-4 text-sm font-medium text-accent hover:bg-ink/[0.06]">
           <Plus className="h-4 w-4" /> Add vessel
         </button>
       )}

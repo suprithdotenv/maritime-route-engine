@@ -52,7 +52,7 @@ export const RouteCard: React.FC<Props> = (p) => {
   const etaDate = ev && !ev.eta.abstained && ev.eta.value !== null && p.departureIso ? new Date(new Date(p.departureIso).getTime() + ev.eta.value * 3600e3) : null;
 
   return (
-    <li className={`border-b border-line transition-colors ${selected ? 'bg-accent/[0.05]' : 'hover:bg-white/[0.03]'}`}>
+    <li className={`border-b border-line transition-colors ${selected ? 'bg-accent/[0.05]' : 'hover:bg-ink/[0.03]'}`}>
       <div className="flex cursor-pointer gap-3 px-4 py-3" onClick={p.onSelect} role="button" tabIndex={0} aria-pressed={selected} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); p.onSelect(); } }}>
         <div className={`mt-1 w-1 shrink-0 self-stretch rounded-full ${selected ? 'bg-accent' : 'bg-transparent'}`} />
         <div className="min-w-0 flex-1">
@@ -106,7 +106,7 @@ export const RouteCard: React.FC<Props> = (p) => {
               <button type="button" onClick={p.onStart} className="flex h-9 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-abyss hover:bg-accent-strong" title="Play back this route at a chosen speed (simulation, not live tracking)">
                 <Navigation className="h-4 w-4" /> Simulate voyage
               </button>
-              <button type="button" onClick={() => setOpen(!open)} className="flex h-9 items-center gap-1 rounded-lg border border-line px-3.5 text-sm font-medium text-ink hover:bg-white/[0.06]">
+              <button type="button" onClick={() => setOpen(!open)} className="flex h-9 items-center gap-1 rounded-lg border border-line px-3.5 text-sm font-medium text-ink hover:bg-ink/[0.06]">
                 Details {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
               </button>
             </div>
@@ -115,7 +115,7 @@ export const RouteCard: React.FC<Props> = (p) => {
       </div>
 
       {selected && open && (
-        <div className="space-y-4 border-t border-line bg-white/[0.03] px-5 py-4 text-xs text-ink">
+        <div className="space-y-4 border-t border-line bg-ink/[0.03] px-5 py-4 text-xs text-ink">
           <Section title="Why this route">
             <ul className="list-disc space-y-1 pl-4">{c.explanation.map((l, i) => <li key={i}>{l}</li>)}</ul>
           </Section>
@@ -138,7 +138,7 @@ export const RouteCard: React.FC<Props> = (p) => {
             <p className="text-muted">{v.is_valid ? 'Passed' : 'Failed'} segment-level validation{v.checks ? ` (${Object.entries(v.checks).map(([k, s]) => `${k}: ${String(s)}`).join(', ')})` : ''}{v.validator_version ? ` · ${v.validator_version}` : ''}.</p>
             <button type="button" disabled={!p.engineReady || checking}
               onClick={async () => { setChecking(true); setCheckErr(null); try { setCheck(await p.onValidate(c)); } catch (e) { setCheck(null); setCheckErr(toApiError(e)); } finally { setChecking(false); } }}
-              className="flex h-8 items-center gap-1.5 rounded-full border border-line bg-panel px-3 text-xs font-medium text-accent hover:bg-white/[0.06] disabled:opacity-40">
+              className="flex h-8 items-center gap-1.5 rounded-full border border-line bg-panel px-3 text-xs font-medium text-accent hover:bg-ink/[0.06] disabled:opacity-40">
               {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />} Re-check against current zones
             </button>
             <ErrorAlert error={checkErr} compact />

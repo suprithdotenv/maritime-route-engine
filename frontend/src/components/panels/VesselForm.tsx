@@ -56,7 +56,7 @@ export const VesselForm: React.FC<{ onCreate: (v: VesselIn) => Promise<Vessel>; 
       <p className="text-[11px]">Fuel and CO₂ are only estimated when a reference speed and consumption are given (no default curve is invented).</p>
       <ErrorAlert error={err} onDismiss={() => setErr(null)} />
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onCancel} className="h-9 rounded-full px-4 text-sm font-medium text-accent hover:bg-white/[0.06]">Cancel</button>
+        <button type="button" onClick={onCancel} className="h-9 rounded-full px-4 text-sm font-medium text-accent hover:bg-ink/[0.06]">Cancel</button>
         <button type="button" onClick={save} disabled={!f.name.trim() || !(Number(f.service) > 0) || saving} className="flex h-9 items-center gap-1.5 rounded-full bg-accent px-4 text-sm font-medium text-abyss hover:bg-accent-strong disabled:opacity-40">
           {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save vessel
         </button>

@@ -25,7 +25,7 @@ interface Props {
 
 const SHIP_HTML = `<div class="ship-icon" style="width:36px;height:36px;display:flex;align-items:center;justify-content:center">
 <svg width="36" height="36" viewBox="0 0 36 36"><circle cx="18" cy="18" r="17" fill="rgba(94,211,230,.18)"/>
-<path d="M18 4 L27 29 L18 24 L9 29 Z" fill="#5ed3e6" stroke="#03121f" stroke-width="2.5" stroke-linejoin="round"/></svg></div>`;
+<path d="M18 4 L27 29 L18 24 L9 29 Z" fill="#267DA8" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round"/></svg></div>`;
 
 const fmtNm = (km: number) => `${(km / KM_PER_NM).toLocaleString(undefined, { maximumFractionDigits: km / KM_PER_NM < 10 ? 1 : 0 })} nm`;
 const fmtHours = (h: number) => {
@@ -136,7 +136,7 @@ export const NavigationMode: React.FC<Props> = (p) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trailBucket, track, p.candidate.coordinates]);
   useGeoJson(p.map, ready, 'nav-trail', trail, [
-    { id: 'nav-trail', type: 'line', source: 'nav-trail', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#e6f7fb', 'line-width': 4, 'line-opacity': 0.9 } },
+    { id: 'nav-trail', type: 'line', source: 'nav-trail', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#173B50', 'line-width': 4, 'line-opacity': 0.9 } },
   ]);
 
   // Keyboard: Esc exits, Space toggles play
@@ -229,7 +229,7 @@ export const NavigationMode: React.FC<Props> = (p) => {
           </button>
         </div>
         <div className="relative mt-2">
-          <input type="range" min={0} max={track.totalKm} step={track.totalKm / 2000 || 1} value={km} onChange={(e) => scrub(Number(e.target.value))} className="w-full accent-[#5ed3e6]" aria-label="Voyage timeline" />
+          <input type="range" min={0} max={track.totalKm} step={track.totalKm / 2000 || 1} value={km} onChange={(e) => scrub(Number(e.target.value))} className="w-full accent-[#267DA8]" aria-label="Voyage timeline" />
           <div className="pointer-events-none absolute inset-x-0 top-0 h-full">
             {events.filter((e) => e.kind !== 'depart' && e.kind !== 'arrive').map((e, i) => (
               <span key={i} title={e.text} className="absolute top-[3px] h-2.5 w-0.5 bg-warn" style={{ left: `${(e.km / track.totalKm) * 100}%` }} />

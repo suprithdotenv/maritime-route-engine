@@ -32,15 +32,15 @@ export const ReroutePanel: React.FC<Props> = (p) => {
     <div className="space-y-2.5 text-xs text-muted">
       <p>Recompute from the vessel’s current position to the destination under the zones in force now, and compare with the remaining part of “{p.candidate.label}”.</p>
       <div className="flex items-center gap-2">
-        <input type="range" min={0} max={100} value={pct} onChange={(e) => setPct(Number(e.target.value))} className="flex-1 accent-[#5ed3e6]" aria-label="Position along selected route (percent)" />
-        <button type="button" onClick={() => p.onPlaceAlongRoute(pct / 100)} className="whitespace-nowrap rounded-full border border-line px-3 py-1 text-xs text-ink hover:bg-white/[0.06]">
+        <input type="range" min={0} max={100} value={pct} onChange={(e) => setPct(Number(e.target.value))} className="flex-1 accent-[#267DA8]" aria-label="Position along selected route (percent)" />
+        <button type="button" onClick={() => p.onPlaceAlongRoute(pct / 100)} className="whitespace-nowrap rounded-full border border-line px-3 py-1 text-xs text-ink hover:bg-ink/[0.06]">
           Place at {pct}%
         </button>
-        <button type="button" onClick={p.onTogglePick} className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs ${p.picking ? 'bg-accent text-abyss' : 'border border-line text-ink hover:bg-white/[0.06]'}`}>
+        <button type="button" onClick={p.onTogglePick} className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs ${p.picking ? 'bg-accent text-abyss' : 'border border-line text-ink hover:bg-ink/[0.06]'}`}>
           <Crosshair className="h-3.5 w-3.5" /> {p.picking ? 'Click map…' : 'On map'}
         </button>
       </div>
-      <div className="rounded-md bg-white/[0.03] px-2 py-1.5 text-ink">Current position: {p.position ? fmtCoord(p.position) : <span className="text-muted">not set</span>}</div>
+      <div className="rounded-md bg-ink/[0.03] px-2 py-1.5 text-ink">Current position: {p.position ? fmtCoord(p.position) : <span className="text-muted">not set</span>}</div>
       <label className="block">
         Speed through water (kn, optional — enables delay estimate)
         <input type="number" min={0.1} max={40} step={0.5} value={p.speedKn} onChange={(e) => p.onSpeedChange(e.target.value)} placeholder="e.g. 14"
@@ -52,7 +52,7 @@ export const ReroutePanel: React.FC<Props> = (p) => {
         type="button"
         onClick={p.onSubmit}
         disabled={!p.engineReady || !p.position || p.loading || speedInvalid}
-        className="flex h-9 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-medium text-accent hover:bg-white/[0.06] disabled:opacity-40"
+        className="flex h-9 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-medium text-accent hover:bg-ink/[0.06] disabled:opacity-40"
       >
         {p.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Reroute from here
       </button>

@@ -7,6 +7,7 @@ import type {
   EvaluateRequest,
   EvaluateResponse,
   MetaResponse,
+  Port,
   PortListResponse,
   ReadinessResponse,
   RerouteRequest,
@@ -196,6 +197,34 @@ export function listPorts(q?: string, limit = 50, signal?: AbortSignal): Promise
   if (q && q.trim()) params.set('q', q.trim());
   params.set('limit', String(limit));
   return request<PortListResponse>('GET', `/ports?${params.toString()}`, undefined, { signal });
+}
+
+export interface PortIndexEntry {
+  id: string;
+  name: string;
+  country: string;
+  lon: number;
+  lat: number;
+  category: string | null;
+  harbor_size: string | null;
+  region: string;
+}
+
+/** Every catalogue port in compact form (GET /api/v1/ports/index), for map display. */
+export async function getPortIndex(signal?: AbortSignal): Promise<{ version: string; ports: PortIndexEntry[] }> {
+  const r = await request<{ catalogue_version: string; fields: string[]; rows: unknown[][] }>('GET', '/ports/index', undefined, { signal });
+  const ports = r.rows.map((row) => Object.fromEntries(r.fields.map((f, i) => [f, row[i]])) as unknown as PortIndexEntry);
+  return { version: r.catalogue_version, ports };
+}
+
+export function getPort(id: string, signal?: AbortSignal): Promise<Port> {
+  return request<Port>('GET', `/ports/${encodeURIComponent(id)}`, undefined, { signal });
+}
+
+export function searchPorts(params: { q?: string; category?: string; region?: string; country?: string; limit?: number }, signal?: AbortSignal): Promise<PortListResponse> {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') sp.set(k, String(v));
+  return request<PortListResponse>('GET', `/ports?${sp.toString()}`, undefined, { signal });
 }
 
 // ------------------------------------------------------------------ routes

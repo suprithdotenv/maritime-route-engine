@@ -25,7 +25,7 @@ COPY --from=build /src/dist /usr/share/nginx/html
 # REAL_IP_FROM: address of a trusted reverse proxy in front of nginx (default: trust no one's X-Forwarded-For).
 ENV BACKEND_URL=http://backend:8000 \
     REAL_IP_FROM=127.0.0.1/32 \
-    CSP_CONNECT_SRC="'self' https://tiles.openfreemap.org https://gibs.earthdata.nasa.gov https://photon.komoot.io https://commons.wikimedia.org https://graph.mapillary.com" \
+    CSP_CONNECT_SRC="'self' https://tiles.openfreemap.org https://gibs.earthdata.nasa.gov https://photon.komoot.io https://commons.wikimedia.org https://graph.mapillary.com https://server.arcgisonline.com https://s3.amazonaws.com" \
     NGINX_ENVSUBST_FILTER="BACKEND_URL|CSP_CONNECT_SRC|REAL_IP_FROM"
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1

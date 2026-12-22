@@ -47,21 +47,65 @@ interface Props {
 }
 
 /**
- * Interactive hero globe: NASA Blue Marble relief and bathymetry on a MapLibre globe with atmosphere.
+ * Interactive hero globe: NASA Blue Marble imagery on a MapLibre globe with a daylight atmosphere, framed as a
+ * planet rising from the bottom of the viewport (the copy sits in the sky above it, never on top of the Earth).
  * The lines are real routes computed by the VoyageIQ engine (see SHOWCASE.note); the moving highlights only
  * show direction of travel and are not vessels.
+ *
+ * The globe centre lies below the viewport, which camera padding cannot reach (MapLibre clamps it to the
+ * container), so the map container is taller than the hero and clipped by it. Globe radius does not scale as 2^zoom
+ * (the globe projection compensates), so the zoom for a wanted radius is found by measuring the projection.
  */
+export function heroFrame(w: number, h: number) {
+  let radius: number;
+  let top: number;
+  if (w >= 1024) {
+    top = 0.47;
+    radius = Math.min(h * 0.98, w * 0.62);
+  } else if (w >= 640) {
+    top = 0.52;
+    radius = Math.min(h * 0.75, w * 0.8);
+  } else {
+    top = 0.6;
+    radius = Math.min(w * 0.92, h * 0.55);
+  }
+  const topPx = Math.round(top * h);
+  const centreY = topPx + radius;
+  const containerH = Math.max(h, Math.ceil(centreY + 4));
+  return { radius, topPx, containerH, padding: { top: Math.max(0, 2 * centreY - containerH), left: 0, right: 0, bottom: 0 } };
+}
+
+/** Screen y of the globe's visible top edge in the centre column (a point is on the globe when it round-trips). */
+function visibleTop(map: maplibregl.Map, below: number): number {
+  const x = map.getContainer().clientWidth / 2;
+  const onGlobe = (y: number) => Math.abs(map.project(map.unproject([x, y])).y - y) < 1;
+  let lo = 0;
+  let hi = below;
+  if (onGlobe(lo)) return 0;
+  for (let i = 0; i < 18; i++) {
+    const mid = (lo + hi) / 2;
+    if (onGlobe(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
 /**
- * Size and place the globe for the hero: on wide screens it sits right of the headline (offset with camera
- * padding, so it stays fully interactive), on narrow screens it is centred above the copy. At zoom 1.5 the globe
- * radius is about 206 px (measured); zoom scales it by powers of two.
+ * Zoom at which the globe's visible top edge lands at `topPx` with the camera padding of `frame` (bisection on the
+ * live projection: the perspective camera makes the silhouette larger than the 90-degree radius).
  */
-function heroFrame(w: number, h: number) {
-  const wide = w >= 1024;
-  const radius = wide ? Math.min(h * 0.4, w * 0.27) : Math.min(w * 0.46, h * 0.3);
-  const zoom = 1.5 + Math.log2(Math.max(radius, 80) / 206);
-  const padding = wide ? { left: w * 0.42, right: 0, top: 0, bottom: 0 } : { left: 0, right: 0, top: 0, bottom: h * 0.38 };
-  return { zoom, padding };
+function fitHero(map: maplibregl.Map, frame: ReturnType<typeof heroFrame>): number {
+  const centreY = frame.topPx + frame.radius;
+  map.setPadding(frame.padding);
+  let lo = 0;
+  let hi = 6;
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    map.jumpTo({ zoom: mid });
+    if (visibleTop(map, centreY) > frame.topPx) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
 }
 
 export default function HeroGlobe({ ports, onFailed }: Props) {
@@ -78,26 +122,33 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
     let map: maplibregl.Map;
     try {
       const style = buildStyle('imagery', 'globe');
-      const { zoom, padding } = heroFrame(el.current.clientWidth, el.current.clientHeight);
+      // Brighter, slightly warmer daylight for the hero.
+      style.sky = { ...style.sky, 'atmosphere-blend': 1 };
+      const host = el.current.parentElement!;
+      const f = heroFrame(host.clientWidth, host.clientHeight);
+      el.current.style.height = `${f.containerH}px`;
       map = new maplibregl.Map({
         container: el.current,
         style,
-        center: [62, 18],
-        zoom,
+        center: [74, -6],
+        zoom: 2,
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         minZoom: 0.4,
-        maxZoom: 5,
+        maxZoom: 5.5,
         attributionControl: { compact: true },
         cooperativeGestures: true,
         dragRotate: false,
         pitchWithRotate: false,
         renderWorldCopies: false,
       });
-      map.setPadding(padding);
+      // The globe projection is only active once the style has loaded; measure then.
+      map.once('style.load', () => map.jumpTo({ zoom: fitHero(map, f) }));
     } catch {
       failed.current();
       return;
     }
     mapRef.current = map;
+    if (import.meta.env.DEV) (window as unknown as { __heroMap?: maplibregl.Map }).__heroMap = map;
     map.touchZoomRotate.disableRotation();
     map.on('error', (e) => {
       if (String(e.error?.message ?? '').toLowerCase().includes('webgl')) failed.current();
@@ -113,7 +164,7 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
     map.on('load', () => {
       setLoaded(true);
       // Labels and borders stay subtle over imagery.
-      for (const id of ['place-city', 'water-name-line', 'roads-major', 'buildings', 'pier', 'waterway']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
+      for (const id of ['place-city', 'place-town', 'water-name-line', 'water-name-point', 'roads-major', 'buildings', 'pier', 'waterway', 'boundary-country']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
       const routes: FC = {
         type: 'FeatureCollection',
         features: SHOWCASE.routes.map((r, i) => ({
@@ -123,15 +174,15 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
         })),
       };
       map.addSource('showcase', { type: 'geojson', data: routes });
-      map.addLayer({ id: 'showcase-glow', type: 'line', source: 'showcase', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#5ed3e6', 'line-width': 6, 'line-opacity': 0.12, 'line-blur': 3 } });
-      map.addLayer({ id: 'showcase', type: 'line', source: 'showcase', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#9be7f2', 'line-width': 1.4, 'line-opacity': 0.75 } });
+      map.addLayer({ id: 'showcase-glow', type: 'line', source: 'showcase', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#B9E5DA', 'line-width': 7, 'line-opacity': 0.28, 'line-blur': 4 } });
+      map.addLayer({ id: 'showcase', type: 'line', source: 'showcase', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#EFFFFB', 'line-width': 1.6, 'line-opacity': 0.9 } });
       map.addSource('pulses', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      map.addLayer({ id: 'pulses', type: 'line', source: 'pulses', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 2.6, 'line-opacity': 0.95, 'line-blur': 0.6 } });
+      map.addLayer({ id: 'pulses', type: 'line', source: 'pulses', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#FFE7A3', 'line-width': 3, 'line-opacity': 1, 'line-blur': 0.8 } });
       map.addSource('ports', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: ports.map((p) => ({ type: 'Feature', properties: { name: p.name }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } })) },
       });
-      map.addLayer({ id: 'ports', type: 'circle', source: 'ports', paint: { 'circle-radius': 2.6, 'circle-color': '#e6f7fb', 'circle-stroke-color': 'rgba(94,211,230,0.55)', 'circle-stroke-width': 3 } });
+      map.addLayer({ id: 'ports', type: 'circle', source: 'ports', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 1.8, 5, 3.2], 'circle-color': '#FFFFFF', 'circle-stroke-color': 'rgba(124,201,232,0.6)', 'circle-stroke-width': 2.5 } });
       map.addLayer({ id: 'showcase-hit', type: 'line', source: 'showcase', paint: { 'line-width': 14, 'line-opacity': 0 } });
 
       const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'viq-popup', offset: 10 });
@@ -193,8 +244,15 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
     const onResize = () => {
       clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
-        const f = heroFrame(container.clientWidth, container.clientHeight);
-        map.easeTo({ zoom: f.zoom, padding: f.padding, duration: prefersReducedMotion() ? 0 : 400 });
+        const host = container.parentElement;
+        if (!host) return;
+        const f = heroFrame(host.clientWidth, host.clientHeight);
+        container.style.height = `${f.containerH}px`;
+        map.resize();
+        const from = map.getZoom();
+        const zoom = fitHero(map, f);
+        map.jumpTo({ zoom: from });
+        map.easeTo({ zoom, duration: prefersReducedMotion() ? 0 : 400 });
       }, 150);
     };
     window.addEventListener('resize', onResize);
@@ -224,9 +282,9 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
   return (
     <div
       ref={el}
-      className={`absolute inset-0 transition-opacity duration-1000 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+      className={`absolute inset-x-0 top-0 transition-opacity duration-1000 ${loaded ? 'opacity-100' : 'opacity-0'}`}
       role="img"
-      aria-label="Interactive globe showing example routes computed by VoyageIQ. Drag to rotate; use two fingers on touch screens, or Ctrl and scroll, to zoom."
+      aria-label="Interactive globe showing major ports and example routes computed by VoyageIQ. Drag to rotate; use two fingers on touch screens, or Ctrl and scroll, to zoom."
     />
   );
 }

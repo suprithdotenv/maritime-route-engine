@@ -99,7 +99,7 @@ export const ZonesPanel: React.FC<Props> = (p) => {
   return (
     <div className="space-y-4 p-4">
       <div className="flex items-center gap-2">
-        <button type="button" onClick={p.onBack} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/[0.06]" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
+        <button type="button" onClick={p.onBack} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-ink/[0.06]" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
         <h2 className="text-lg text-ink">Exclusion zones</h2>
       </div>
       <p className="text-xs leading-snug text-muted">
@@ -110,10 +110,10 @@ export const ZonesPanel: React.FC<Props> = (p) => {
       {/* Drawing tools */}
       {!d ? (
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => p.onStartDraft('polygon')} className="flex items-center justify-center gap-1.5 rounded-md border border-line bg-panel px-3 py-2 text-sm font-medium text-ink hover:bg-white/[0.06] rounded-full">
+          <button type="button" onClick={() => p.onStartDraft('polygon')} className="flex items-center justify-center gap-1.5 rounded-md border border-line bg-panel px-3 py-2 text-sm font-medium text-ink hover:bg-ink/[0.06] rounded-full">
             <Hexagon className="h-3.5 w-3.5 text-danger" /> Draw polygon
           </button>
-          <button type="button" onClick={() => p.onStartDraft('circle')} className="flex items-center justify-center gap-1.5 rounded-md border border-line bg-panel px-3 py-2 text-sm font-medium text-ink hover:bg-white/[0.06] rounded-full">
+          <button type="button" onClick={() => p.onStartDraft('circle')} className="flex items-center justify-center gap-1.5 rounded-md border border-line bg-panel px-3 py-2 text-sm font-medium text-ink hover:bg-ink/[0.06] rounded-full">
             <Circle className="h-3.5 w-3.5 text-danger" /> Draw circle
           </button>
         </div>
@@ -134,7 +134,7 @@ export const ZonesPanel: React.FC<Props> = (p) => {
                   : `Click the map to add vertices (${d.vertices.length} so far). Double-click or press Finish to close.`}
               </p>
               <div className="flex gap-2">
-                <button type="button" onClick={p.onUndoVertex} disabled={d.vertices.length === 0} className="flex items-center gap-1 rounded-full border border-line bg-panel px-3 py-1 text-xs text-ink hover:bg-white/[0.06] disabled:opacity-40">
+                <button type="button" onClick={p.onUndoVertex} disabled={d.vertices.length === 0} className="flex items-center gap-1 rounded-full border border-line bg-panel px-3 py-1 text-xs text-ink hover:bg-ink/[0.06] disabled:opacity-40">
                   <Undo2 className="h-3 w-3" /> Undo vertex
                 </button>
                 {!d.closed && (
@@ -216,7 +216,7 @@ export const ZonesPanel: React.FC<Props> = (p) => {
         )}
         <ul className="space-y-2">
           {p.zones.map((z) => (
-            <li key={z.id} className={`rounded-lg border p-3 text-xs ${z.active ? 'border-line bg-panel' : 'border-line bg-white/[0.03] opacity-75'}`}>
+            <li key={z.id} className={`rounded-lg border p-3 text-xs ${z.active ? 'border-line bg-panel' : 'border-line bg-ink/[0.03] opacity-75'}`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="truncate text-sm font-medium text-ink">{z.name}</div>
@@ -226,7 +226,7 @@ export const ZonesPanel: React.FC<Props> = (p) => {
                     {` · buffer ${z.buffer_km} km · ${p.localMode ? (z.id.startsWith('local-') ? 'this browser' : 'shared') : z.source_type}`}
                   </div>
                 </div>
-                <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${z.effective_now ? 'bg-danger/10 text-danger' : 'bg-white/[0.06] text-muted'}`} title="effective_now: active and inside its validity window">
+                <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${z.effective_now ? 'bg-danger/10 text-danger' : 'bg-ink/[0.06] text-muted'}`} title="effective_now: active and inside its validity window">
                   {z.effective_now ? 'In force' : z.active ? 'Outside window' : 'Inactive'}
                 </span>
               </div>
@@ -238,7 +238,7 @@ export const ZonesPanel: React.FC<Props> = (p) => {
               )}
               <div className="mt-2 flex items-center gap-3">
                 <label className="flex cursor-pointer items-center gap-1.5 text-xs text-ink">
-                  <input type="checkbox" checked={z.active} disabled={busy[z.id] || !(p.isEditable?.(z) ?? true)} onChange={() => rowAction(z, p.onToggleActive)} className="accent-[#5ed3e6]" />
+                  <input type="checkbox" checked={z.active} disabled={busy[z.id] || !(p.isEditable?.(z) ?? true)} onChange={() => rowAction(z, p.onToggleActive)} className="accent-[#267DA8]" />
                   Active
                 </label>
                 <button type="button" onClick={() => p.onFocus(z)} className="flex items-center gap-1 text-xs text-accent hover:underline">

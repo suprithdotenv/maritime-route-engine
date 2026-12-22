@@ -16,7 +16,7 @@ interface Props {
   style?: React.CSSProperties;
 }
 
-const btn = 'flex h-10 w-10 items-center justify-center text-muted transition-colors hover:bg-white/[0.06] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70';
+const btn = 'flex h-10 w-10 items-center justify-center text-muted transition-colors hover:bg-ink/[0.06] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70';
 
 /** Map controls: zoom, fit, projection (globe / flat) and base layer (chart / relief imagery). */
 export const MapControls: React.FC<Props> = ({ map, basemap, onBasemap, projection, onProjection, onRecenter, recenterLabel, className = '', style }) => (

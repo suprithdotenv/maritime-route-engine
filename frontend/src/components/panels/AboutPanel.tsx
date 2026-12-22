@@ -15,7 +15,7 @@ interface Props {
 export const AboutPanel: React.FC<Props> = ({ meta, catalogueVersion, provenance, dataLimitations, onBack }) => (
   <div className="space-y-4 p-4 text-sm text-ink">
     <div className="flex items-center gap-2">
-      <button type="button" onClick={onBack} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/[0.06]" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
+      <button type="button" onClick={onBack} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-ink/[0.06]" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
       <h2 className="text-lg">About the data</h2>
     </div>
     <p className="rounded-lg bg-warn/10 p-3 text-xs">{NOT_FOR_NAVIGATION}</p>

@@ -604,11 +604,11 @@ export function App() {
                     aria-current={activeTab === t.id ? 'page' : undefined}
                     aria-label={t.label}
                     title={t.label}
-                    className={`relative flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-[13px] font-medium transition-colors ${activeTab === t.id ? 'bg-white/[0.08] text-ink' : 'text-muted hover:bg-white/[0.04] hover:text-ink'}`}
+                    className={`relative flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-[13px] font-medium transition-colors ${activeTab === t.id ? 'bg-ink/[0.08] text-ink' : 'text-muted hover:bg-ink/[0.04] hover:text-ink'}`}
                   >
                     <t.icon className="h-4 w-4" />
                     <span className="hidden md:inline">{t.label}</span>
-                    {t.badge && <span className="tabular rounded-md bg-white/10 px-1 text-[10px] text-muted">{t.badge}</span>}
+                    {t.badge && <span className="tabular rounded-md bg-ink/10 px-1 text-[10px] text-muted">{t.badge}</span>}
                   </button>
                 ))}
               </nav>
@@ -631,7 +631,7 @@ export function App() {
               <div className="flex items-center justify-between border-b border-line px-4 py-3">
                 <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-muted">{result?.kind === 'reroute' ? 'Reroute' : 'Route'}</h2>
                 <button type="button" onClick={() => { seq.current++; setLoading(null); setResult(null); setRouteError(null); setSelectedId(null); }}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-faint hover:bg-white/5 hover:text-ink" aria-label="Close results" title="Close results">
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-faint hover:bg-ink/5 hover:text-ink" aria-label="Close results" title="Close results">
                   <X className="h-4 w-4" />
                 </button>
               </div>
@@ -646,7 +646,7 @@ export function App() {
               aria-label="Route planning"
             >
               <button type="button" onClick={() => setSheetOpen(!sheetOpen)} className="flex shrink-0 flex-col items-center gap-1 px-4 pb-2 pt-2.5" aria-expanded={sheetOpen} aria-label={sheetOpen ? 'Collapse panel' : 'Expand panel'}>
-                <span className="h-1 w-10 rounded-full bg-white/20" />
+                <span className="h-1 w-10 rounded-full bg-ink/20" />
                 {!sheetOpen && (
                   <span className="flex w-full items-center justify-between text-[13px] text-ink">
                     <span className="truncate">{selected ? `${selected.distance_nm.toLocaleString(undefined, { maximumFractionDigits: 0 })} nm · ${selected.label}` : mode.kind !== 'none' ? 'Tap the map' : 'Plan a sea route'}</span>
@@ -663,7 +663,7 @@ export function App() {
               <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-accent" />
               <span className="truncate">{MODE_HINT[mode.kind]}</span>
               <button type="button" onClick={() => { if (mode.kind.startsWith('zone')) cancelDraft(); else setMode({ kind: 'none' }); if (isMobile) setSheetOpen(true); }}
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-white/10" aria-label="Cancel (Esc)" title="Cancel (Esc)">
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-ink/10" aria-label="Cancel (Esc)" title="Cancel (Esc)">
                 <X className="h-4 w-4" />
               </button>
             </div>
