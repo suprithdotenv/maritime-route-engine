@@ -24,21 +24,21 @@ export const VesselsPanel: React.FC<Props> = ({ vessels, loading, error, onCreat
   return (
     <div className="space-y-3 p-4">
       <div className="flex items-center gap-2">
-        <button type="button" onClick={onBack} className="flex h-9 w-9 items-center justify-center rounded-full text-gsub hover:bg-[#f1f3f4]" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
-        <h2 className="text-lg text-gtext">Vessels</h2>
+        <button type="button" onClick={onBack} className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/[0.06]" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
+        <h2 className="text-lg text-ink">Vessels</h2>
       </div>
-      <p className="text-xs text-gsub">Vessel profiles drive ETA, fuel and CO₂ estimates.{localMode ? ' Profiles you add are stored only in this browser.' : ''}</p>
+      <p className="text-xs text-muted">Vessel profiles drive ETA, fuel and CO₂ estimates.{localMode ? ' Profiles you add are stored only in this browser.' : ''}</p>
       <ErrorAlert error={error} />
       <ErrorAlert error={rowErr} onDismiss={() => setRowErr(null)} />
       {loading && <div className="skeleton h-14" />}
-      {!loading && vessels.length === 0 && !adding && <p className="rounded-lg border border-dashed border-[#dadce0] p-4 text-center text-sm text-gsub">No vessels yet.</p>}
-      <ul className="divide-y divide-gray-100">
+      {!loading && vessels.length === 0 && !adding && <p className="rounded-lg border border-dashed border-line p-4 text-center text-sm text-muted">No vessels yet.</p>}
+      <ul className="divide-y divide-line">
         {vessels.map((v) => (
           <li key={v.id} className="flex items-center gap-3 py-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8f0fe]"><Ship className="h-4 w-4 text-gblue" /></span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent/15"><Ship className="h-4 w-4 text-accent" /></span>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm text-gtext">{v.name}</div>
-              <div className="text-xs text-gsub">
+              <div className="truncate text-sm text-ink">{v.name}</div>
+              <div className="text-xs text-muted">
                 {v.vessel_type.replace('_', ' ')} · {v.service_speed_kn} kn · {v.fuel_type}
                 {v.ref_consumption_tpd ? ` · ${v.ref_consumption_tpd} t/d @ ${v.ref_speed_kn} kn` : ' · no consumption ref.'}
               </div>
@@ -52,7 +52,7 @@ export const VesselsPanel: React.FC<Props> = ({ vessels, loading, error, onCreat
                 setRowErr(null);
                 try { await onDelete(v); } catch (e) { setRowErr(toApiError(e)); } finally { setBusy(null); }
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-gsub hover:bg-[#f1f3f4] hover:text-[#d93025]"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-white/[0.06] hover:text-danger"
               aria-label="Delete vessel"
             >
               {busy === v.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
@@ -63,7 +63,7 @@ export const VesselsPanel: React.FC<Props> = ({ vessels, loading, error, onCreat
       {adding ? (
         <VesselForm onCreate={onCreate} onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
       ) : (
-        <button type="button" onClick={() => setAdding(true)} className="flex h-9 items-center gap-2 rounded-full border border-[#dadce0] px-4 text-sm font-medium text-gblue hover:bg-[#f1f3f4]">
+        <button type="button" onClick={() => setAdding(true)} className="flex h-9 items-center gap-2 rounded-full border border-line px-4 text-sm font-medium text-accent hover:bg-white/[0.06]">
           <Plus className="h-4 w-4" /> Add vessel
         </button>
       )}

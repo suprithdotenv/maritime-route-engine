@@ -60,7 +60,7 @@ export interface RequestOptions {
   retries?: number;
 }
 
-export const ROUTE_TIMEOUT_MS = 150_000; // server budget 60 s + queue wait 30 s + transfer margin
+export const ROUTE_TIMEOUT_MS = 150_000; // server budget 60 s + queue wait up to 75 s + transfer margin
 const READ_TIMEOUT_MS = 20_000;
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {

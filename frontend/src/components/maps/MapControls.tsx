@@ -1,58 +1,54 @@
-import React, { useState } from 'react';
-import type L from 'leaflet';
-import { LocateFixed, Minus, Plus } from 'lucide-react';
-import { BASEMAPS, type BasemapId } from './basemaps';
+import React from 'react';
+import { Globe2, Layers, Map as MapIcon, Minus, Plus, Scan } from 'lucide-react';
+import type { BasemapId } from './style';
+import type { ProjectionId } from './MainMap';
+import type { MapInstance } from './overlay';
 
 interface Props {
-  map: L.Map | null;
+  map: MapInstance | null;
   basemap: BasemapId;
   onBasemap: (b: BasemapId) => void;
+  projection: ProjectionId;
+  onProjection: (p: ProjectionId) => void;
   onRecenter: () => void;
-  bottomOffset?: number;
+  recenterLabel: string;
+  className?: string;
+  style?: React.CSSProperties;
 }
 
-/** Google-style map controls: zoom +/- and recenter (bottom-right), layer thumbnail (bottom-left). */
-export const MapControls: React.FC<Props> = ({ map, basemap, onBasemap, onRecenter, bottomOffset = 0 }) => {
-  const [hover, setHover] = useState(false);
-  const other: BasemapId = basemap === 'map' ? 'satellite' : 'map';
-  return (
-    <>
-      <div className="pointer-events-none absolute right-3 z-[400] flex flex-col items-end gap-2" style={{ bottom: 44 + bottomOffset }}>
-        <button
-          type="button"
-          onClick={onRecenter}
-          className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-white text-gsub shadow-md hover:text-gtext"
-          title="Recenter on route / selection"
-          aria-label="Recenter"
-        >
-          <LocateFixed className="h-5 w-5" />
-        </button>
-        <div className="pointer-events-auto flex flex-col overflow-hidden rounded-lg bg-white shadow-md">
-          <button type="button" onClick={() => map?.zoomIn()} className="flex h-10 w-10 items-center justify-center text-gsub hover:bg-gray-100 hover:text-gtext" aria-label="Zoom in" title="Zoom in">
-            <Plus className="h-5 w-5" />
-          </button>
-          <div className="mx-2 h-px bg-gray-200" />
-          <button type="button" onClick={() => map?.zoomOut()} className="flex h-10 w-10 items-center justify-center text-gsub hover:bg-gray-100 hover:text-gtext" aria-label="Zoom out" title="Zoom out">
-            <Minus className="h-5 w-5" />
-          </button>
-        </div>
-      </div>
+const btn = 'flex h-10 w-10 items-center justify-center text-muted transition-colors hover:bg-white/[0.06] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70';
 
+/** Map controls: zoom, fit, projection (globe / flat) and base layer (chart / relief imagery). */
+export const MapControls: React.FC<Props> = ({ map, basemap, onBasemap, projection, onProjection, onRecenter, recenterLabel, className = '', style }) => (
+  <div className={`pointer-events-none flex flex-col items-end gap-2 ${className}`} style={style}>
+    <div className="glass pointer-events-auto flex flex-col overflow-hidden rounded-xl">
+      <button type="button" onClick={() => map?.zoomIn()} className={btn} aria-label="Zoom in" title="Zoom in"><Plus className="h-[18px] w-[18px]" /></button>
+      <div className="mx-2 h-px bg-line" />
+      <button type="button" onClick={() => map?.zoomOut()} className={btn} aria-label="Zoom out" title="Zoom out"><Minus className="h-[18px] w-[18px]" /></button>
+    </div>
+    <div className="glass pointer-events-auto flex flex-col overflow-hidden rounded-xl">
+      <button type="button" onClick={onRecenter} className={btn} aria-label={recenterLabel} title={recenterLabel}><Scan className="h-[18px] w-[18px]" /></button>
+      <div className="mx-2 h-px bg-line" />
       <button
         type="button"
-        onClick={() => onBasemap(other)}
-        onMouseEnter={() => setHover(true)}
-        onMouseLeave={() => setHover(false)}
-        className="absolute left-3 z-[400] h-[74px] w-[74px] overflow-hidden rounded-lg border-2 border-white bg-gray-200 shadow-md transition-transform hover:scale-105"
-        style={{ bottom: 24 + bottomOffset }}
-        title={`Switch to ${BASEMAPS[other].label}`}
-        aria-label={`Switch basemap to ${BASEMAPS[other].label}`}
+        onClick={() => onProjection(projection === 'globe' ? 'mercator' : 'globe')}
+        className={btn}
+        aria-label={projection === 'globe' ? 'Switch to flat map' : 'Switch to globe'}
+        title={projection === 'globe' ? 'Flat map (Mercator)' : 'Globe'}
       >
-        <img src={BASEMAPS[other].thumb} alt="" className="h-full w-full object-cover" draggable={false} />
-        <span className={`absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 py-1 text-[11px] font-medium ${other === 'satellite' ? 'bg-gradient-to-t from-black/70 text-white' : 'bg-gradient-to-t from-white/90 text-gtext'}`}>
-          {hover ? 'Layers' : BASEMAPS[other].label}
-        </span>
+        {projection === 'globe' ? <MapIcon className="h-[18px] w-[18px]" /> : <Globe2 className="h-[18px] w-[18px]" />}
       </button>
-    </>
-  );
-};
+      <div className="mx-2 h-px bg-line" />
+      <button
+        type="button"
+        onClick={() => onBasemap(basemap === 'chart' ? 'imagery' : 'chart')}
+        className={`${btn} ${basemap === 'imagery' ? 'text-accent' : ''}`}
+        aria-pressed={basemap === 'imagery'}
+        aria-label={basemap === 'chart' ? 'Show relief and bathymetry imagery' : 'Show chart base map'}
+        title={basemap === 'chart' ? 'Relief & bathymetry (NASA Blue Marble)' : 'Chart'}
+      >
+        <Layers className="h-[18px] w-[18px]" />
+      </button>
+    </div>
+  </div>
+);

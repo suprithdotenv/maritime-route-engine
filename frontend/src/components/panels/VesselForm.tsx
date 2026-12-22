@@ -4,7 +4,7 @@ import { FUEL_TYPES, VESSEL_TYPES, type Vessel, type VesselIn } from '../../type
 import { type ApiError, toApiError } from '../../services/api';
 import { ErrorAlert } from '../common/ErrorAlert';
 
-const input = 'mt-1 h-9 w-full rounded-md border border-[#dadce0] bg-white px-2 text-sm text-gtext focus:border-gblue focus:outline-none';
+const input = 'mt-1 h-9 w-full rounded-md border border-line bg-panel px-2 text-sm text-ink focus:border-accent focus:outline-none';
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
 
 /** Create a vessel profile (POST /api/v1/vessels). Values are user-entered; nothing is defaulted silently. */
@@ -34,8 +34,8 @@ export const VesselForm: React.FC<{ onCreate: (v: VesselIn) => Promise<Vessel>; 
     }
   };
   return (
-    <div className="space-y-2 rounded-lg border border-[#dadce0] p-3 text-xs text-gsub">
-      <div className="text-sm font-medium text-gtext">New vessel profile</div>
+    <div className="space-y-2 rounded-lg border border-line p-3 text-xs text-muted">
+      <div className="text-sm font-medium text-ink">New vessel profile</div>
       <label className="block">Name *<input className={input} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={200} /></label>
       <div className="grid grid-cols-2 gap-2">
         <label className="block">Type
@@ -56,8 +56,8 @@ export const VesselForm: React.FC<{ onCreate: (v: VesselIn) => Promise<Vessel>; 
       <p className="text-[11px]">Fuel and CO₂ are only estimated when a reference speed and consumption are given (no default curve is invented).</p>
       <ErrorAlert error={err} onDismiss={() => setErr(null)} />
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onCancel} className="h-9 rounded-full px-4 text-sm font-medium text-gblue hover:bg-[#f1f3f4]">Cancel</button>
-        <button type="button" onClick={save} disabled={!f.name.trim() || !(Number(f.service) > 0) || saving} className="flex h-9 items-center gap-1.5 rounded-full bg-gblue px-4 text-sm font-medium text-white hover:bg-gblue-dark disabled:opacity-40">
+        <button type="button" onClick={onCancel} className="h-9 rounded-full px-4 text-sm font-medium text-accent hover:bg-white/[0.06]">Cancel</button>
+        <button type="button" onClick={save} disabled={!f.name.trim() || !(Number(f.service) > 0) || saving} className="flex h-9 items-center gap-1.5 rounded-full bg-accent px-4 text-sm font-medium text-abyss hover:bg-accent-strong disabled:opacity-40">
           {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save vessel
         </button>
       </div>

@@ -1,23 +1,23 @@
 import React from 'react';
 import type { HealthState } from '../../types';
 
-/** Engine readiness from GET /api/v1/health (503 => loading / not ready). */
-export const HealthPill: React.FC<{ health: HealthState }> = ({ health }) => {
+/** Engine readiness from GET /api/v1/health (503 => still loading). */
+export const HealthPill: React.FC<{ health: HealthState; compact?: boolean }> = ({ health, compact = false }) => {
   const map = {
-    loading: ['bg-[#fbbc04] animate-pulse', 'Checking engine…'],
-    ready: ['bg-[#34a853]', 'Routing engine ready'],
-    not_ready: ['bg-[#fbbc04] animate-pulse', 'Routing engine loading…'],
-    unreachable: ['bg-[#ea4335]', 'API unreachable'],
+    loading: ['bg-warn animate-pulse', 'Connecting…'],
+    ready: ['bg-ok', 'Engine ready'],
+    not_ready: ['bg-warn animate-pulse', 'Engine loading…'],
+    unreachable: ['bg-danger', 'API unreachable'],
   } as const;
   const [dot, label] = map[health.kind];
   const title =
     health.kind === 'not_ready'
-      ? Object.entries(health.body.checks).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')
-      : health.kind === 'unreachable' ? `${health.code}: ${health.message}` : health.kind === 'ready' ? `Ocean graph ${health.body.checks.graph_nodes ?? '?'} nodes` : '';
+      ? 'The routing engine is loading its geographic data; routes can be calculated once it is ready.'
+      : health.kind === 'unreachable' ? `The API could not be reached (${health.message}).` : health.kind === 'ready' ? `Ocean graph: ${health.body.checks.graph_nodes ?? '?'} nodes` : '';
   return (
-    <div className="flex h-8 items-center gap-2 rounded-full bg-white px-3 text-[12px] text-gtext shadow-md" title={title} aria-live="polite">
-      <span className={`h-2 w-2 rounded-full ${dot}`} />
-      {label}
+    <div className={`flex h-9 items-center gap-2 rounded-xl text-[12px] text-muted ${compact ? 'px-2' : 'glass px-3'}`} title={title} aria-live="polite">
+      <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
+      <span className={compact ? 'sr-only' : ''}>{label}</span>
     </div>
   );
 };

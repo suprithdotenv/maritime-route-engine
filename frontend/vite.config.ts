@@ -10,6 +10,10 @@ export default defineConfig(({ mode }) => {
   const target = env.VITE_PROXY_TARGET || 'http://localhost:8000'
   return {
     plugins: [react(), tailwindcss()],
+    build: {
+      // MapLibre GL is ~1 MB minified (270 kB gzipped). It is only loaded lazily, by the globe and the planner.
+      chunkSizeWarningLimit: 1100,
+    },
     server: {
       port: 3000,
       proxy: {

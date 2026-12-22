@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import L from 'leaflet';
+import { maplibregl } from '../maps/maplibre';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Crosshair, ExternalLink, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import type { Port } from '../../types';
 import { fetchCommonsPhotos, type CommonsPhoto } from '../../services/commons';
 import { fetchMapillaryImages, mapillaryEnabled, type MapillaryImage } from '../../services/mapillary';
 import { destinationPoint } from '../../lib/geo';
-import { PIN_SVG } from '../maps/layers';
+import { buildStyle } from '../maps/style';
+import { EMPTY, type FC, type MapInstance } from '../maps/overlay';
 
 interface Props {
   port: Port;
@@ -16,13 +17,13 @@ interface Props {
 const LOOK_STEP_KM = 1.5;
 
 /**
- * "Port View": aerial look-around on Esri World Imagery plus real geotagged photos around the port
+ * "Port View": harbour chart look-around (OpenStreetMap piers, basins, buildings) plus real geotagged photos around the port
  * from Wikimedia Commons, and (optionally) Mapillary street-level imagery when a token is configured.
  */
 export const PortView: React.FC<Props> = ({ port, provenance, onClose }) => {
   const mapEl = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const pinsRef = useRef<L.LayerGroup | null>(null);
+  const mapRef = useRef<MapInstance | null>(null);
+  const [mapReady, setMapReady] = useState(false);
   const [photos, setPhotos] = useState<CommonsPhoto[] | null>(null);
   const [photoErr, setPhotoErr] = useState<string | null>(null);
   const [sel, setSel] = useState(0);
@@ -30,26 +31,42 @@ export const PortView: React.FC<Props> = ({ port, provenance, onClose }) => {
   const [mlyErr, setMlyErr] = useState<string | null>(null);
   const [loadedId, setLoadedId] = useState<number | null>(null);
 
-  // Aerial map
+  // Harbour chart
   useEffect(() => {
     if (!mapEl.current) return;
-    const map = L.map(mapEl.current, { center: [port.lat, port.lon], zoom: 16, minZoom: 3, maxZoom: 19, zoomControl: false });
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-      maxZoom: 19,
-      attribution: 'Imagery &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
-    }).addTo(map);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(map);
-    L.control.zoom({ position: 'bottomright' }).addTo(map);
-    L.control.scale({ position: 'bottomleft' }).addTo(map);
-    L.marker([port.lat, port.lon], {
-      icon: L.divIcon({ className: '', html: `<div class="g-pin">${PIN_SVG('#ea4335', '#a50e0e')}</div>`, iconSize: [27, 43], iconAnchor: [13.5, 43] }),
-      zIndexOffset: 1000,
-    }).bindTooltip(`${port.name} (catalogue position)`).addTo(map);
-    pinsRef.current = L.layerGroup().addTo(map);
+    const map = new maplibregl.Map({
+      container: mapEl.current, style: buildStyle('chart', 'mercator'), center: [port.lon, port.lat], zoom: 14, minZoom: 3, maxZoom: 18,
+      attributionControl: { compact: true },
+    });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
+    map.addControl(new maplibregl.ScaleControl({ unit: 'nautical' }), 'bottom-left');
+    const el = document.createElement('div');
+    el.className = 'viq-marker viq-marker-dest';
+    el.textContent = '⚓';
+    el.title = `${port.name} (catalogue position)`;
+    new maplibregl.Marker({ element: el }).setLngLat([port.lon, port.lat]).addTo(map);
+    map.on('load', () => {
+      map.addSource('photos', { type: 'geojson', data: EMPTY });
+      map.addLayer({
+        id: 'photos', type: 'circle', source: 'photos',
+        paint: {
+          'circle-radius': ['case', ['get', 'active'], 9, 5.5], 'circle-color': ['case', ['get', 'active'], '#5ed3e6', '#f5c451'],
+          'circle-stroke-color': '#03121f', 'circle-stroke-width': 2,
+        },
+      });
+      map.on('click', 'photos', (e) => {
+        const i = e.features?.[0]?.properties.i;
+        if (i !== undefined) setSel(Number(i));
+      });
+      map.on('mouseenter', 'photos', () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'photos', () => { map.getCanvas().style.cursor = ''; });
+      setMapReady(true);
+    });
     mapRef.current = map;
     return () => {
       map.remove();
       mapRef.current = null;
+      setMapReady(false);
     };
   }, [port.lat, port.lon, port.name]);
 
@@ -80,30 +97,22 @@ export const PortView: React.FC<Props> = ({ port, provenance, onClose }) => {
     return () => ctrl.abort();
   }, [port.lat, port.lon]);
 
-  // Photo pins on the aerial map
+  // Photo pins on the harbour chart
   useEffect(() => {
-    const g = pinsRef.current;
-    if (!g || !photos) return;
-    g.clearLayers();
-    photos.forEach((ph, i) => {
-      if (ph.lat === null || ph.lon === null) return;
-      const active = i === sel;
-      const m = L.circleMarker([ph.lat, ph.lon], {
-        radius: active ? 10 : 6,
-        color: '#fff',
-        weight: 2,
-        fillColor: active ? '#1a73e8' : '#fbbc04',
-        fillOpacity: 1,
-      }).bindTooltip(ph.title);
-      m.on('click', () => setSel(i));
-      g.addLayer(m);
-      if (active) m.bringToFront();
-    });
-  }, [photos, sel]);
+    const map = mapRef.current;
+    if (!map || !mapReady || !photos) return;
+    const data: FC = {
+      type: 'FeatureCollection',
+      features: photos.flatMap((ph, i) => (ph.lat === null || ph.lon === null ? [] : [{
+        type: 'Feature' as const, properties: { i, active: i === sel }, geometry: { type: 'Point' as const, coordinates: [ph.lon, ph.lat] },
+      }])),
+    };
+    (map.getSource('photos') as maplibregl.GeoJSONSource | undefined)?.setData(data);
+  }, [photos, sel, mapReady]);
 
   useEffect(() => {
     const ph = photos?.[sel];
-    if (ph && ph.lat !== null && ph.lon !== null) mapRef.current?.panTo([ph.lat, ph.lon]);
+    if (ph && ph.lat !== null && ph.lon !== null) mapRef.current?.panTo([ph.lon, ph.lat]);
   }, [sel, photos]);
 
   useEffect(() => {
@@ -122,14 +131,14 @@ export const PortView: React.FC<Props> = ({ port, provenance, onClose }) => {
     if (!map) return;
     const c = map.getCenter();
     const n = destinationPoint({ lon: c.lng, lat: c.lat }, brg, LOOK_STEP_KM);
-    map.panTo([n.lat, n.lon]);
+    map.panTo([n.lon, n.lat]);
   };
 
   const cur = photos?.[sel];
-  const btn = 'flex h-8 w-8 items-center justify-center rounded-full bg-white text-gsub shadow hover:text-gtext';
+  const btn = 'flex h-8 w-8 items-center justify-center rounded-full bg-panel text-muted shadow hover:text-ink';
 
   return (
-    <div className="fixed inset-0 z-[1000] flex flex-col bg-[#202124] text-white" role="dialog" aria-label={`Port View: ${port.name}`}>
+    <div className="fixed inset-0 z-[1000] flex flex-col bg-raised text-white" role="dialog" aria-label={`Port View: ${port.name}`}>
       {/* Header */}
       <div className="flex h-14 shrink-0 items-center gap-3 px-3">
         <button type="button" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Close Port View (Esc)" title="Close (Esc)">
@@ -137,7 +146,7 @@ export const PortView: React.FC<Props> = ({ port, provenance, onClose }) => {
         </button>
         <div className="min-w-0 flex-1">
           <div className="truncate text-base font-medium">{port.name}</div>
-          <div className="truncate text-xs text-white/60">Port View · {port.country} · aerial imagery and community photos around the catalogue position</div>
+          <div className="truncate text-xs text-white/60">Port View · {port.country} · harbour chart and community photos around the catalogue position</div>
         </div>
         <button type="button" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Close">
           <X className="h-5 w-5" />
@@ -145,7 +154,7 @@ export const PortView: React.FC<Props> = ({ port, provenance, onClose }) => {
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {/* Aerial look-around */}
+        {/* Harbour chart look-around */}
         <div className="relative h-[42vh] shrink-0 lg:h-auto lg:flex-[3]">
           <div ref={mapEl} className="absolute inset-0" />
           <div className="absolute left-3 top-3 z-[500] grid grid-cols-3 grid-rows-3 gap-1" aria-label="Look around">
@@ -153,7 +162,7 @@ export const PortView: React.FC<Props> = ({ port, provenance, onClose }) => {
             <button type="button" className={btn} onClick={() => look(0)} title={`Look north (${LOOK_STEP_KM} km)`} aria-label="Pan north"><ArrowUp className="h-4 w-4" /></button>
             <span />
             <button type="button" className={btn} onClick={() => look(270)} title={`Look west (${LOOK_STEP_KM} km)`} aria-label="Pan west"><ArrowLeft className="h-4 w-4" /></button>
-            <button type="button" className={btn} onClick={() => mapRef.current?.setView([port.lat, port.lon], 16)} title="Back to port" aria-label="Back to port"><Crosshair className="h-4 w-4 text-[#d93025]" /></button>
+            <button type="button" className={btn} onClick={() => mapRef.current?.easeTo({ center: [port.lon, port.lat], zoom: 14 })} title="Back to port" aria-label="Back to port"><Crosshair className="h-4 w-4 text-danger" /></button>
             <button type="button" className={btn} onClick={() => look(90)} title={`Look east (${LOOK_STEP_KM} km)`} aria-label="Pan east"><ArrowRight className="h-4 w-4" /></button>
             <span />
             <button type="button" className={btn} onClick={() => look(180)} title={`Look south (${LOOK_STEP_KM} km)`} aria-label="Pan south"><ArrowDown className="h-4 w-4" /></button>
@@ -179,33 +188,33 @@ export const PortView: React.FC<Props> = ({ port, provenance, onClose }) => {
             )}
           </div>
           {cur && (
-            <div className="shrink-0 space-y-0.5 bg-[#303134] px-4 py-2 text-xs">
+            <div className="shrink-0 space-y-0.5 bg-raised px-4 py-2 text-xs">
               <div className="truncate text-sm font-medium text-white">{cur.title}</div>
               <div className="text-white/70">
                 {cur.artist} · {cur.licenseUrl ? <a href={cur.licenseUrl} target="_blank" rel="noopener noreferrer" className="underline">{cur.license}</a> : cur.license}
                 {' · '}
-                <a href={cur.pageUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-[#8ab4f8] hover:underline">Wikimedia Commons file page <ExternalLink className="h-3 w-3" /></a>
+                <a href={cur.pageUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-accent hover:underline">Wikimedia Commons file page <ExternalLink className="h-3 w-3" /></a>
               </div>
-              {cur.lat === null && <div className="text-white/50">This photo has no coordinates, so it is not pinned on the aerial map.</div>}
+              {cur.lat === null && <div className="text-white/50">This photo has no coordinates, so it is not pinned on the harbour chart.</div>}
             </div>
           )}
         </div>
       </div>
 
       {/* Filmstrip */}
-      <div className="shrink-0 border-t border-white/10 bg-[#202124] px-3 py-2">
+      <div className="shrink-0 border-t border-white/10 bg-raised px-3 py-2">
         {photos && photos.length > 0 && (
           <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-thin">
             {photos.map((ph, i) => (
               <button key={ph.pageId} type="button" onClick={() => setSel(i)} title={ph.title}
-                className={`h-16 w-24 shrink-0 overflow-hidden rounded-md border-2 ${i === sel ? 'border-[#8ab4f8]' : 'border-transparent opacity-75 hover:opacity-100'}`}>
+                className={`h-16 w-24 shrink-0 overflow-hidden rounded-md border-2 ${i === sel ? 'border-accent' : 'border-transparent opacity-75 hover:opacity-100'}`}>
                 <img src={ph.thumbUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
               </button>
             ))}
           </div>
         )}
         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-white/60">
-          <span>Photos: Wikimedia Commons geosearch (10 km radius){photos ? ` · ${photos.length} found` : ''}. Imagery: Esri World Imagery.</span>
+          <span>Photos: Wikimedia Commons geosearch (10 km radius){photos ? ` · ${photos.length} found` : ''}. Chart: OpenStreetMap via OpenFreeMap.</span>
           {mapillaryEnabled ? (
             <span>{mly === null ? 'Loading Mapillary street-level imagery…' : mlyErr ? `Mapillary: ${mlyErr}` : `${mly.length} Mapillary images nearby`}</span>
           ) : (

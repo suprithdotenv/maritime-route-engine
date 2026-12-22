@@ -1,8 +1,7 @@
-import React from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, MoreVertical, Plus, Ship, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Loader2, Plus, RotateCcw, Route as RouteIcon, SlidersHorizontal, X } from 'lucide-react';
 import type { Endpoint, MapMode } from '../../../types';
 import { PortField } from './PortField';
-import { Chip } from '../../common/Chip';
 
 export interface RouteOptions {
   maxAlternatives: number;
@@ -14,8 +13,8 @@ interface Props {
   origin: Endpoint | null;
   destination: Endpoint | null;
   stops: (Endpoint | null)[];
-  onOrigin: (e: Endpoint) => void;
-  onDestination: (e: Endpoint) => void;
+  onOrigin: (e: Endpoint | null) => void;
+  onDestination: (e: Endpoint | null) => void;
   onStops: (s: (Endpoint | null)[]) => void;
   onSwap: () => void;
   mode: MapMode;
@@ -24,21 +23,52 @@ interface Props {
   options: RouteOptions;
   onOptions: (o: RouteOptions) => void;
   zonesInForce: number;
-  onClose: () => void;
   onOpenZones: () => void;
+  onCalculate: () => void;
+  onReset: () => void;
+  calculating: boolean;
+  engineReady: boolean;
+  engineNote: string | null;
+  hasResult: boolean;
+  stale: boolean;
 }
 
-const Dot: React.FC<{ kind: 'origin' | 'dest' | number }> = ({ kind }) =>
+const Marker: React.FC<{ kind: 'origin' | 'dest' | number }> = ({ kind }) =>
   kind === 'origin' ? (
-    <span className="h-3.5 w-3.5 rounded-full border-[3px] border-gtext bg-white" />
+    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-ink text-[10px] font-bold text-abyss">A</span>
   ) : kind === 'dest' ? (
-    <svg width="14" height="20" viewBox="0 0 27 43"><path d="M13.5 0C6 0 0 6 0 13.5 0 23.6 13.5 43 13.5 43S27 23.6 27 13.5C27 6 21 0 13.5 0z" fill="#ea4335" /><circle cx="13.5" cy="13.5" r="5" fill="#a50e0e" /></svg>
+    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent text-[10px] font-bold text-abyss">B</span>
   ) : (
-    <span className="flex h-4 w-4 items-center justify-center rounded-full border-2 border-gtext bg-white text-[9px] font-bold">{kind + 1}</span>
+    <span className="flex h-[18px] w-[18px] items-center justify-center rounded-full border-[1.5px] border-ink text-[9px] font-bold text-ink">{kind + 1}</span>
   );
 
-/** Google-style origin → (stops) → destination card with options chips. */
+function Segmented<T extends number>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
+  return (
+    <div>
+      <div className="mb-1.5 text-xs text-muted">{label}</div>
+      <div className="grid rounded-lg border border-line bg-abyss/50 p-0.5" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }} role="radiogroup" aria-label={label}>
+        {options.map(([v, text]) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={value === v}
+            onClick={() => onChange(v)}
+            className={`h-8 rounded-md text-[13px] font-medium transition-colors ${value === v ? 'bg-raised text-ink shadow-sm' : 'text-muted hover:text-ink'}`}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const sameSpot = (a: Endpoint | null, b: Endpoint | null) => !!a && !!b && Math.abs(a.lon - b.lon) < 1e-4 && Math.abs(a.lat - b.lat) < 1e-4;
+
+/** Origin → (stops) → destination, route options (collapsed by default) and the calculate action. */
 export const DirectionsForm: React.FC<Props> = (p) => {
+  const [advanced, setAdvanced] = useState(false);
   const pickTarget = p.mode.kind === 'pick' ? p.mode.target : null;
   const moveStop = (i: number, d: -1 | 1) => {
     const j = i + d;
@@ -49,61 +79,65 @@ export const DirectionsForm: React.FC<Props> = (p) => {
   };
   const o = p.options;
   const set = (patch: Partial<RouteOptions>) => p.onOptions({ ...o, ...patch });
+  const same = sameSpot(p.origin, p.destination) && p.stops.every((s) => !s);
+  const emptyStop = p.stops.some((s) => !s);
+  const canCalc = !!p.origin && !!p.destination && !same && !emptyStop && p.engineReady && !p.calculating;
+  const hint = !p.origin ? 'Choose an origin to begin.' : !p.destination ? 'Now choose a destination.' : same ? null
+    : emptyStop ? 'Fill in or remove the empty stop.' : !p.engineReady ? p.engineNote : null;
+  const levelName = ['', 'Standard', 'Fine', 'Finest'][o.refinementLevel] ?? `Level ${o.refinementLevel}`;
 
   return (
-    <div className="space-y-3 px-4 pb-3 pt-3">
+    <form
+      className="space-y-4 p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canCalc) p.onCalculate();
+      }}
+    >
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1">
-          <span className="flex h-9 items-center gap-1.5 rounded-full bg-[#e8f0fe] px-3 text-[13px] font-medium text-[#1967d2]">
-            <Ship className="h-4 w-4" /> Sea route
-          </span>
-        </div>
-        <button type="button" onClick={p.onClose} className="flex h-9 w-9 items-center justify-center rounded-full text-gsub hover:bg-[#f1f3f4]" aria-label="Close directions" title="Close directions">
-          <X className="h-5 w-5" />
-        </button>
+        <h2 className="text-[15px] font-semibold text-ink">Plan a sea route</h2>
+        {(p.origin || p.destination || p.stops.length > 0) && (
+          <button type="button" onClick={p.onReset} className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs text-muted transition-colors hover:bg-white/5 hover:text-ink">
+            <RotateCcw className="h-3.5 w-3.5" /> Reset
+          </button>
+        )}
       </div>
 
       <div className="flex items-stretch gap-2">
-        <div className="flex-1 space-y-2">
-          <div className="flex items-center gap-3">
-            <span className="flex w-5 justify-center"><Dot kind="origin" /></span>
-            <div className="flex-1">
-              <PortField value={p.origin} placeholder="Choose starting port" onChange={p.onOrigin} onChooseOnMap={() => p.onPick('origin')} picking={pickTarget === 'origin'} />
-            </div>
-          </div>
+        <div className="min-w-0 flex-1 space-y-2">
+          <PortField label="Origin" value={p.origin} placeholder="From: port, place or coordinates" onChange={p.onOrigin} onClear={() => p.onOrigin(null)}
+            onChooseOnMap={() => p.onPick('origin')} picking={pickTarget === 'origin'} marker={<Marker kind="origin" />} />
           {p.stops.map((s, i) => (
-            <div key={i} className="flex items-center gap-3">
-              <span className="flex w-5 justify-center"><Dot kind={i} /></span>
-              <div className="flex-1">
+            <div key={i} className="flex items-center gap-1">
+              <div className="min-w-0 flex-1">
                 <PortField
+                  label={`Stop ${i + 1}`}
                   value={s}
-                  placeholder={`Mandatory stop ${i + 1} (port or map)`}
+                  placeholder={`Stop ${i + 1}`}
                   onChange={(e) => p.onStops(p.stops.map((x, k) => (k === i ? e : x)))}
                   onChooseOnMap={() => p.onPick(i)}
                   picking={pickTarget === i}
                   autoFocus={!s}
+                  marker={<Marker kind={i} />}
                 />
               </div>
               <div className="flex flex-col">
-                <button type="button" onClick={() => moveStop(i, -1)} disabled={i === 0} className="text-gsub hover:text-gtext disabled:opacity-30" aria-label="Move stop up"><ArrowUp className="h-3.5 w-3.5" /></button>
-                <button type="button" onClick={() => moveStop(i, 1)} disabled={i === p.stops.length - 1} className="text-gsub hover:text-gtext disabled:opacity-30" aria-label="Move stop down"><ArrowDown className="h-3.5 w-3.5" /></button>
+                <button type="button" onClick={() => moveStop(i, -1)} disabled={i === 0} className="rounded p-0.5 text-muted hover:text-ink disabled:opacity-25" aria-label={`Move stop ${i + 1} up`}><ArrowUp className="h-3.5 w-3.5" /></button>
+                <button type="button" onClick={() => moveStop(i, 1)} disabled={i === p.stops.length - 1} className="rounded p-0.5 text-muted hover:text-ink disabled:opacity-25" aria-label={`Move stop ${i + 1} down`}><ArrowDown className="h-3.5 w-3.5" /></button>
               </div>
-              <button type="button" onClick={() => p.onStops(p.stops.filter((_, k) => k !== i))} className="text-gsub hover:text-gtext" aria-label="Remove stop"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={() => p.onStops(p.stops.filter((_, k) => k !== i))} className="rounded p-1 text-muted hover:text-ink" aria-label={`Remove stop ${i + 1}`}><X className="h-4 w-4" /></button>
             </div>
           ))}
-          <div className="flex items-center gap-3">
-            <span className="flex w-5 justify-center"><Dot kind="dest" /></span>
-            <div className="flex-1">
-              <PortField value={p.destination} placeholder="Choose destination port" onChange={p.onDestination} onChooseOnMap={() => p.onPick('destination')} picking={pickTarget === 'destination'} />
-            </div>
-          </div>
+          <PortField label="Destination" value={p.destination} placeholder="To: port, place or coordinates" onChange={p.onDestination} onClear={() => p.onDestination(null)}
+            onChooseOnMap={() => p.onPick('destination')} picking={pickTarget === 'destination'} marker={<Marker kind="dest" />}
+            invalid={same ? 'Origin and destination are the same point.' : null} />
         </div>
-        {p.stops.length === 0 ? (
-          <button type="button" onClick={p.onSwap} className="flex w-9 items-center justify-center self-center rounded-full text-gsub hover:bg-[#f1f3f4]" title="Reverse origin and destination" aria-label="Swap origin and destination">
-            <ArrowUpDown className="h-5 w-5" />
+        {p.stops.length === 0 && (
+          <button type="button" onClick={p.onSwap} disabled={!p.origin && !p.destination}
+            className="flex w-9 items-center justify-center self-center rounded-lg text-muted transition-colors hover:bg-white/5 hover:text-ink disabled:opacity-30"
+            title="Swap origin and destination" aria-label="Swap origin and destination">
+            <ArrowUpDown className="h-[18px] w-[18px]" />
           </button>
-        ) : (
-          <span className="flex w-9 items-center justify-center text-gray-300"><MoreVertical className="h-5 w-5" /></span>
         )}
       </div>
 
@@ -111,31 +145,52 @@ export const DirectionsForm: React.FC<Props> = (p) => {
         type="button"
         onClick={() => p.onStops([...p.stops, null])}
         disabled={p.stops.length >= p.maxStops}
-        className="ml-8 flex items-center gap-2 rounded-full px-2 py-1 text-sm text-gtext hover:bg-[#f1f3f4] disabled:opacity-40"
-        title={p.stops.length >= p.maxStops ? `At most ${p.maxStops} stops (GET /api/v1/meta)` : 'Add a mandatory waypoint'}
+        className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-[13px] text-muted transition-colors hover:text-ink disabled:opacity-40"
+        title={p.stops.length >= p.maxStops ? `At most ${p.maxStops} stops` : 'Add an intermediate stop the route must pass through'}
       >
-        <span className="flex h-5 w-5 items-center justify-center rounded-full border border-gsub"><Plus className="h-3.5 w-3.5" /></span>
-        Add stop
+        <Plus className="h-4 w-4" /> Add stop
       </button>
 
-      <div className="flex flex-wrap gap-2">
-        {[1, 2, 3].map((n) => (
-          <Chip key={n} active={o.maxAlternatives === n} onClick={() => set({ maxAlternatives: n })} title="max_alternatives">
-            {n === 1 ? '1 route' : `Up to ${n} routes`}
-          </Chip>
-        ))}
+      {/* Route options */}
+      <div className="rounded-xl border border-line bg-abyss/30">
+        <button type="button" onClick={() => setAdvanced(!advanced)} aria-expanded={advanced}
+          className="flex w-full items-center gap-2.5 px-3.5 py-3 text-left">
+          <SlidersHorizontal className="h-4 w-4 shrink-0 text-muted" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-medium text-ink">Route options</span>
+            <span className="block truncate text-xs text-muted">
+              {o.maxAlternatives === 1 ? '1 route' : `Up to ${o.maxAlternatives} routes`} · {levelName} detail · {o.avoidZones ? `avoiding ${p.zonesInForce} zone${p.zonesInForce === 1 ? '' : 's'}` : 'zones ignored'}
+            </span>
+          </span>
+          <ChevronDown className={`h-4 w-4 text-muted transition-transform ${advanced ? 'rotate-180' : ''}`} />
+        </button>
+        {advanced && (
+          <div className="fade-in space-y-4 border-t border-line px-3.5 pb-4 pt-3.5">
+            <Segmented label="Alternatives" value={o.maxAlternatives} onChange={(v) => set({ maxAlternatives: v })} options={[[1, '1'], [2, '2'], [3, '3']] as const} />
+            <Segmented label="Coastal detail (refinement level)" value={o.refinementLevel} onChange={(v) => set({ refinementLevel: v })}
+              options={[[1, 'Standard'], [2, 'Fine'], [3, 'Finest']] as const} />
+            <p className="-mt-2 text-[11px] leading-relaxed text-faint">Finer detail follows coastlines more closely and takes longer to compute.</p>
+            <label className="flex cursor-pointer items-start gap-3">
+              <input type="checkbox" checked={o.avoidZones} onChange={(e) => set({ avoidZones: e.target.checked })} className="mt-0.5 h-4 w-4 accent-[#5ed3e6]" />
+              <span className="text-[13px] text-ink">
+                Avoid exclusion zones <span className="text-muted">({p.zonesInForce} in force)</span>
+                <button type="button" onClick={p.onOpenZones} className="ml-2 text-xs text-accent hover:underline">Manage zones</button>
+              </span>
+            </label>
+          </div>
+        )}
       </div>
-      <div className="flex flex-wrap gap-2">
-        {([[1, 'Fast'], [2, 'Finer'], [3, 'Finest']] as const).map(([lvl, label]) => (
-          <Chip key={lvl} active={o.refinementLevel === lvl} onClick={() => set({ refinementLevel: lvl })} title={`refinement_level ${lvl}`}>
-            {label} geometry
-          </Chip>
-        ))}
-        <Chip active={o.avoidZones} onClick={() => set({ avoidZones: !o.avoidZones })} title="constraints.use_saved_zones">
-          Avoid exclusion zones ({p.zonesInForce})
-        </Chip>
-        <Chip onClick={p.onOpenZones}>Manage zones…</Chip>
+
+      <div className="space-y-2">
+        <button
+          type="submit"
+          disabled={!canCalc}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-abyss shadow-[0_8px_24px_-10px_rgba(94,211,230,0.7)] transition-all hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-faint disabled:shadow-none"
+        >
+          {p.calculating ? <><Loader2 className="h-4 w-4 animate-spin" /> Calculating…</> : <><RouteIcon className="h-4 w-4" /> {p.hasResult ? (p.stale ? 'Recalculate route' : 'Calculate again') : 'Calculate route'}</>}
+        </button>
+        {hint && <p className="text-center text-xs text-muted" aria-live="polite">{hint}</p>}
       </div>
-    </div>
+    </form>
   );
 };
