@@ -24,7 +24,7 @@ export const CATEGORY_HINT: Record<PortCategory, string> = {
 };
 
 export const CATEGORY_COLOR: Record<PortCategory, string> = {
-  container: '#267DA8',
+  container: '#2587B8',
   cargo: '#2E9C8A',
   'energy-terminal': '#C77A1E',
   naval: '#5B6B8C',

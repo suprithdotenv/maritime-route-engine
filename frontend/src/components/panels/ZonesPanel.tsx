@@ -238,7 +238,7 @@ export const ZonesPanel: React.FC<Props> = (p) => {
               )}
               <div className="mt-2 flex items-center gap-3">
                 <label className="flex cursor-pointer items-center gap-1.5 text-xs text-ink">
-                  <input type="checkbox" checked={z.active} disabled={busy[z.id] || !(p.isEditable?.(z) ?? true)} onChange={() => rowAction(z, p.onToggleActive)} className="accent-[#267DA8]" />
+                  <input type="checkbox" checked={z.active} disabled={busy[z.id] || !(p.isEditable?.(z) ?? true)} onChange={() => rowAction(z, p.onToggleActive)} className="accent-[#2587B8]" />
                   Active
                 </label>
                 <button type="button" onClick={() => p.onFocus(z)} className="flex items-center gap-1 text-xs text-accent hover:underline">

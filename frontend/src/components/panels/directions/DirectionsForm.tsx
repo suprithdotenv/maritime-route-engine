@@ -171,7 +171,7 @@ export const DirectionsForm: React.FC<Props> = (p) => {
               options={[[1, 'Standard'], [2, 'Fine'], [3, 'Finest']] as const} />
             <p className="-mt-2 text-[11px] leading-relaxed text-faint">Finer detail follows coastlines more closely and takes longer to compute.</p>
             <label className="flex cursor-pointer items-start gap-3">
-              <input type="checkbox" checked={o.avoidZones} onChange={(e) => set({ avoidZones: e.target.checked })} className="mt-0.5 h-4 w-4 accent-[#267DA8]" />
+              <input type="checkbox" checked={o.avoidZones} onChange={(e) => set({ avoidZones: e.target.checked })} className="mt-0.5 h-4 w-4 accent-[#2587B8]" />
               <span className="text-[13px] text-ink">
                 Avoid exclusion zones <span className="text-muted">({p.zonesInForce} in force)</span>
                 <button type="button" onClick={p.onOpenZones} className="ml-2 text-xs text-accent hover:underline">Manage zones</button>
@@ -185,7 +185,7 @@ export const DirectionsForm: React.FC<Props> = (p) => {
         <button
           type="submit"
           disabled={!canCalc}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-abyss shadow-[0_8px_24px_-10px_rgba(38,125,168,0.45)] transition-all hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-ink/10 disabled:text-faint disabled:shadow-none"
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-abyss shadow-[0_8px_24px_-10px_rgba(37,135,184,0.45)] transition-all hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-ink/10 disabled:text-faint disabled:shadow-none"
         >
           {p.calculating ? <><Loader2 className="h-4 w-4 animate-spin" /> Calculating…</> : <><RouteIcon className="h-4 w-4" /> {p.hasResult ? (p.stale ? 'Recalculate route' : 'Calculate again') : 'Calculate route'}</>}
         </button>

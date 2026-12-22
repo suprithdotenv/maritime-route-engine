@@ -78,7 +78,7 @@ function Eyebrow({ children }: { children: React.ReactNode }) {
 function GlobeFallback({ reason }: { reason: string }) {
   return (
     <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
-      <div className="absolute left-1/2 top-[48%] h-[150vmin] w-[150vmin] -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_50%_30%,#7CC9E8_0%,#3B97C4_35%,#267DA8_60%,#1E6A91_75%)] shadow-[0_0_120px_40px_rgba(124,201,232,0.45)]" />
+      <div className="absolute left-1/2 top-[48%] h-[150vmin] w-[150vmin] -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_50%_30%,#7CC9E8_0%,#3B97C4_35%,#2587B8_60%,#1E6A91_75%)] shadow-[0_0_120px_40px_rgba(124,201,232,0.45)]" />
       <div className="absolute bottom-4 left-4 rounded-full bg-white/80 px-3 py-1 text-[11px] text-muted">{reason}</div>
     </div>
   );
@@ -153,9 +153,8 @@ export function Landing() {
     <div className="min-h-full overflow-x-clip bg-abyss text-ink">
       <FloatingNav scrolled={scrolled} onNav={scrollTo} />
 
-      {/* Hero: the Earth rises from the bottom of the viewport; the copy sits in the sky above it. */}
-      <section className="relative h-[100svh] min-h-[560px] overflow-hidden bg-[linear-gradient(180deg,#FFFFFF_0%,#F4FAFD_38%,#DCEFF8_72%,#CBE7F4_100%)]" aria-labelledby="hero-title">
-        <div className="pointer-events-none absolute inset-x-0 top-[30%] mx-auto h-[60%] w-[90%] rounded-full bg-[radial-gradient(closest-side,rgba(124,201,232,0.35),rgba(124,201,232,0))]" aria-hidden="true" />
+      {/* Hero: the Earth fills the viewport (right of the copy on wide screens, below it on narrow ones). */}
+      <section className="relative h-[100svh] min-h-[560px] overflow-hidden bg-[radial-gradient(110%_95%_at_70%_58%,#CFE9F5_0%,#E6F4F9_42%,#FAFCFA_78%)]" aria-labelledby="hero-title">
         {globeFailed ? (
           <GlobeFallback reason="Interactive globe unavailable (WebGL is off in this browser)." />
         ) : (
@@ -166,30 +165,36 @@ export function Landing() {
           </ErrorBoundary>
         )}
 
-        <div className="pointer-events-none relative z-10 mx-auto flex max-w-4xl flex-col items-center px-5 pt-[clamp(76px,10.5svh,128px)] text-center">
-          <h1 id="hero-title" className="rise text-[min(7vw,8.6svh,5.6rem)] max-sm:text-[min(11vw,7svh)] font-light leading-none tracking-[0.28em] text-ink [margin-right:-0.28em]" style={{ animationDelay: '0.05s' }}>
-            VOYAGEIQ
-          </h1>
-          <p className="rise mt-[clamp(10px,2svh,22px)] text-[clamp(1.3rem,min(2.8vw,4svh),2.3rem)] font-semibold tracking-tight text-ink" style={{ animationDelay: '0.14s' }}>
-            Intelligent Maritime Route Planning.
-          </p>
-          <p className="rise mt-2 max-w-xl text-[clamp(1rem,1.5vw,1.2rem)] leading-relaxed text-muted" style={{ animationDelay: '0.22s' }}>
-            Explore smarter routes across the world&apos;s oceans.
-          </p>
-          <div className="rise pointer-events-auto mt-[clamp(16px,3svh,30px)] flex flex-wrap items-center justify-center gap-3" style={{ animationDelay: '0.3s' }}>
-            <a href={PLAN_HREF} className="group flex h-12 items-center gap-2 rounded-2xl bg-ocean px-6 text-[15px] font-semibold text-white shadow-[0_14px_30px_-14px_rgba(38,125,168,0.85)] transition-all hover:-translate-y-0.5 hover:bg-accent-strong">
-              Explore Routes <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-            </a>
-            <a href="#how" onClick={scrollTo('how')} className="flex h-12 items-center rounded-2xl border border-white bg-white/70 px-6 text-[15px] font-medium text-ink shadow-[0_10px_24px_-18px_rgba(23,59,80,0.6)] backdrop-blur transition-all hover:-translate-y-0.5 hover:bg-white">
-              Discover VoyageIQ
-            </a>
+        {/* Soft ivory wash: keeps the copy legible where it meets the Earth's limb, and fades the limb into the page. */}
+        <div className="pointer-events-none absolute inset-y-0 left-0 hidden w-[42%] bg-[linear-gradient(90deg,rgba(250,252,250,0.97)_0%,rgba(250,252,250,0.9)_52%,rgba(250,252,250,0)_100%)] wide:block" aria-hidden="true" />
+
+        <div className="pointer-events-none relative z-10 flex h-full flex-col items-center px-5 pt-[clamp(84px,12svh,132px)] text-center wide:items-start wide:justify-center wide:pl-[clamp(40px,6.5vw,128px)] wide:pr-0 wide:pt-0 wide:text-left">
+          <div className="flex flex-col items-center wide:max-w-[min(30vw,520px)] wide:items-start">
+            <h1 id="hero-title" className="rise text-[min(12vw,7svh)] font-light leading-none tracking-[0.22em] text-deepsea [margin-right:-0.22em] sm:text-[min(8vw,8svh)] wide:text-[min(4vw,8svh,4.6rem)] wide:[margin-right:0]" style={{ animationDelay: '0.05s' }}>
+              VOYAGEIQ
+            </h1>
+            <span className="rise mt-[clamp(12px,2.2svh,22px)] block h-[3px] w-14 rounded-full bg-[linear-gradient(90deg,#39B8B0,#7CC9E8)]" style={{ animationDelay: '0.1s' }} aria-hidden="true" />
+            <p className="rise mt-[clamp(12px,2.2svh,22px)] text-[clamp(1.3rem,min(5.4vw,3.6svh),2rem)] font-semibold leading-[1.15] tracking-tight text-ink wide:text-[clamp(1.5rem,min(2.2vw,4.2svh),2.3rem)]" style={{ animationDelay: '0.14s' }}>
+              Intelligent Maritime Route Planning.
+            </p>
+            <p className="rise mt-3 max-w-md text-[clamp(1rem,1.3vw,1.2rem)] leading-relaxed text-muted" style={{ animationDelay: '0.22s' }}>
+              Explore smarter routes across the world&apos;s oceans.
+            </p>
+            <div className="rise pointer-events-auto mt-[clamp(18px,3.4svh,34px)] flex flex-wrap items-center justify-center gap-3 max-sm:flex-nowrap max-sm:gap-2 wide:justify-start" style={{ animationDelay: '0.3s' }}>
+              <a href={PLAN_HREF} className="group flex h-12 shrink-0 items-center gap-2 rounded-2xl bg-ocean px-6 text-[15px] max-sm:h-11 max-sm:px-4 max-sm:text-[14px] font-semibold text-white shadow-[0_14px_30px_-14px_rgba(22,78,99,0.9)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-deepsea hover:shadow-[0_18px_34px_-14px_rgba(22,78,99,0.95)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ocean">
+                Explore Routes <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </a>
+              <a href="#how" onClick={scrollTo('how')} className="flex h-12 shrink-0 items-center rounded-2xl border border-deepsea/15 bg-white/85 px-6 text-[15px] max-sm:h-11 max-sm:px-4 max-sm:text-[14px] font-medium text-deepsea shadow-[0_10px_24px_-18px_rgba(23,59,80,0.6)] backdrop-blur transition-all duration-200 hover:-translate-y-0.5 hover:border-reef hover:bg-white hover:text-ocean focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ocean">
+                Discover VoyageIQ
+              </a>
+            </div>
           </div>
         </div>
 
         <div className="pointer-events-none absolute bottom-5 left-5 z-10 hidden max-w-xs rounded-xl bg-white/80 px-3 py-2 text-[11px] leading-relaxed text-muted shadow-sm backdrop-blur sm:block">
           Lines are real routes computed by VoyageIQ; dots are major World Port Index ports.<br />Drag to rotate · Ctrl + scroll or two fingers to zoom
         </div>
-        <a href="#how" onClick={scrollTo('how')} className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center justify-center rounded-full bg-white/25 p-1.5 text-white backdrop-blur transition-colors hover:bg-white/40" aria-label="Scroll to learn more">
+        <a href="#how" onClick={scrollTo('how')} className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center justify-center rounded-full bg-white/80 p-1.5 text-deepsea shadow-sm backdrop-blur transition-colors hover:bg-white" aria-label="Scroll to learn more">
           <ChevronDown className="scroll-cue h-5 w-5" />
         </a>
       </section>
@@ -215,7 +220,7 @@ export function Landing() {
             ].map((s, i) => (
               <li key={s.title} className="relative">
                 <Reveal delay={i * 90} className="flex flex-col items-center text-center md:px-2">
-                  <span className="relative z-10 flex h-12 w-12 items-center justify-center rounded-full border-4 border-white bg-mist text-ocean shadow-[0_6px_18px_-8px_rgba(38,125,168,0.6)]"><s.icon className="h-5 w-5" /></span>
+                  <span className="relative z-10 flex h-12 w-12 items-center justify-center rounded-full border-4 border-white bg-mist text-ocean shadow-[0_6px_18px_-8px_rgba(37,135,184,0.6)]"><s.icon className="h-5 w-5" /></span>
                   <span className="mt-4 font-mono text-[11px] tracking-widest text-faint">STEP 0{i + 1}</span>
                   <h3 className="mt-1.5 text-lg font-semibold">{s.title}</h3>
                   <p className="mt-2 max-w-xs text-sm leading-relaxed text-muted">{s.text}</p>
@@ -227,7 +232,7 @@ export function Landing() {
       </section>
 
       {/* Global maritime coverage: live catalogue numbers beside a chart of every port */}
-      <section id="coverage" className="scroll-mt-20 bg-[linear-gradient(180deg,#F4FAFD_0%,#DCEFF8_100%)] py-24 sm:py-32">
+      <section id="coverage" className="scroll-mt-20 bg-[linear-gradient(180deg,#F4FAFD_0%,#D9EFF8_100%)] py-24 sm:py-32">
         <div className="mx-auto max-w-7xl px-5 sm:px-8">
           <div className="grid items-end gap-10 lg:grid-cols-[1fr_1.1fr]">
             <Reveal>
@@ -334,7 +339,7 @@ export function Landing() {
       </section>
 
       {/* Canal and strait awareness: one tile per corridor, straight from GET /api/v1/meta */}
-      <section id="passages" className="scroll-mt-20 bg-[linear-gradient(160deg,#267DA8_0%,#2F8DB8_45%,#3FA3C4_100%)] py-24 text-white sm:py-32">
+      <section id="passages" className="scroll-mt-20 bg-[linear-gradient(160deg,#2587B8_0%,#2F8DB8_45%,#3FA3C4_100%)] py-24 text-white sm:py-32">
         <div className="mx-auto max-w-7xl px-5 sm:px-8">
           <div className="grid gap-10 lg:grid-cols-[1fr_1.3fr] lg:items-end">
             <Reveal>
@@ -382,7 +387,7 @@ export function Landing() {
           </Reveal>
           <div className="mt-14 grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Reveal className="sm:col-span-2 lg:row-span-2">
-              <div className="flex h-full flex-col justify-between overflow-hidden rounded-[28px] bg-[radial-gradient(120%_120%_at_0%_0%,#DCEFF8_0%,#B9E5DA_55%,#7CC9E8_100%)] p-7 sm:p-9">
+              <div className="flex h-full flex-col justify-between overflow-hidden rounded-[28px] bg-[radial-gradient(120%_120%_at_0%_0%,#D9EFF8_0%,#BFE9DC_55%,#7CC9E8_100%)] p-7 sm:p-9">
                 <div>
                   <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/80 text-ocean"><Anchor className="h-5 w-5" /></span>
                   <h3 className="mt-6 text-2xl font-semibold tracking-tight">Port explorer</h3>
@@ -420,7 +425,7 @@ export function Landing() {
       {/* Final CTA */}
       <section className="bg-white px-5 pb-24 sm:px-8 sm:pb-32">
         <Reveal>
-          <div className="relative mx-auto max-w-7xl overflow-hidden rounded-[32px] bg-[linear-gradient(120deg,#DCEFF8_0%,#F4FAFD_45%,#B9E5DA_100%)] px-6 py-16 text-center sm:px-14 sm:py-20">
+          <div className="relative mx-auto max-w-7xl overflow-hidden rounded-[32px] bg-[linear-gradient(120deg,#D9EFF8_0%,#F4FAFD_45%,#BFE9DC_100%)] px-6 py-16 text-center sm:px-14 sm:py-20">
             <svg className="pointer-events-none absolute inset-0 h-full w-full text-sky/50" preserveAspectRatio="none" viewBox="0 0 1200 300" aria-hidden="true">
               <path d="M-20 240 C 220 120, 420 300, 640 170 S 1040 60, 1220 140" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="6 10" />
               <path d="M-20 90 C 260 200, 520 40, 760 120 S 1080 260, 1220 210" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="3 9" />
@@ -428,7 +433,7 @@ export function Landing() {
             <div className="relative">
               <h2 className="text-3xl font-semibold tracking-tight sm:text-5xl">Plan your first route.</h2>
               <p className="mx-auto mt-4 max-w-lg text-muted sm:text-lg">Open the planner, choose two ports and see the route the engine finds. No account needed.</p>
-              <a href={PLAN_HREF} className="group mt-9 inline-flex h-12 items-center gap-2 rounded-2xl bg-ocean px-7 text-[15px] font-semibold text-white shadow-[0_14px_30px_-14px_rgba(38,125,168,0.85)] transition-all hover:-translate-y-0.5 hover:bg-accent-strong">
+              <a href={PLAN_HREF} className="group mt-9 inline-flex h-12 items-center gap-2 rounded-2xl bg-ocean px-7 text-[15px] font-semibold text-white shadow-[0_14px_30px_-14px_rgba(37,135,184,0.85)] transition-all hover:-translate-y-0.5 hover:bg-accent-strong">
                 Explore Routes <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </a>
             </div>

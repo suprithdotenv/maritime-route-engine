@@ -33,7 +33,7 @@ export const ATTRIBUTION = {
 };
 
 export const PALETTE = {
-  page: '#F8FAFC',
+  page: '#FAFCFA',
   ocean: '#A9D6EC',
   oceanDeep: '#8CC5E0',
   land: '#F3F0E8',
@@ -42,8 +42,8 @@ export const PALETTE = {
   label: '#173B50',
   labelSoft: '#4A6475',
   water: '#1F6E96',
-  accent: '#267DA8',
-  foam: '#B9E5DA',
+  accent: '#2587B8',
+  foam: '#BFE9DC',
 };
 
 const NAME: ExpressionSpecification = ['coalesce', ['get', 'name:en'], ['get', 'name_en'], ['get', 'name']];

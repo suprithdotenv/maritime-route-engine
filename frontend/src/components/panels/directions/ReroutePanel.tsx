@@ -32,7 +32,7 @@ export const ReroutePanel: React.FC<Props> = (p) => {
     <div className="space-y-2.5 text-xs text-muted">
       <p>Recompute from the vessel’s current position to the destination under the zones in force now, and compare with the remaining part of “{p.candidate.label}”.</p>
       <div className="flex items-center gap-2">
-        <input type="range" min={0} max={100} value={pct} onChange={(e) => setPct(Number(e.target.value))} className="flex-1 accent-[#267DA8]" aria-label="Position along selected route (percent)" />
+        <input type="range" min={0} max={100} value={pct} onChange={(e) => setPct(Number(e.target.value))} className="flex-1 accent-[#2587B8]" aria-label="Position along selected route (percent)" />
         <button type="button" onClick={() => p.onPlaceAlongRoute(pct / 100)} className="whitespace-nowrap rounded-full border border-line px-3 py-1 text-xs text-ink hover:bg-ink/[0.06]">
           Place at {pct}%
         </button>

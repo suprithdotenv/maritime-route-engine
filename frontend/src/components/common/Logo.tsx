@@ -5,9 +5,9 @@ export const Logo: React.FC<{ compact?: boolean; className?: string }> = ({ comp
   <span className={`inline-flex items-center gap-2.5 ${className}`}>
     <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
       <circle cx="16" cy="16" r="14.5" fill="none" stroke="#7CC9E8" strokeOpacity="0.9" strokeWidth="1.5" />
-      <path d="M16 4.5 L19.2 16 L16 27.5 L12.8 16 Z" fill="#267DA8" />
+      <path d="M16 4.5 L19.2 16 L16 27.5 L12.8 16 Z" fill="#2587B8" />
       <path d="M4.5 16 L16 12.8 L27.5 16 L16 19.2 Z" fill="#7CC9E8" fillOpacity="0.85" />
-      <circle cx="16" cy="16" r="2.2" fill="#FFFFFF" stroke="#267DA8" strokeWidth="1.2" />
+      <circle cx="16" cy="16" r="2.2" fill="#FFFFFF" stroke="#2587B8" strokeWidth="1.2" />
     </svg>
     {!compact && <span className="text-[15px] font-semibold tracking-[0.22em] text-ink">VOYAGEIQ</span>}
   </span>

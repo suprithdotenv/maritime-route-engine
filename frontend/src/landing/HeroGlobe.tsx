@@ -47,70 +47,97 @@ interface Props {
 }
 
 /**
- * Interactive hero globe: NASA Blue Marble imagery on a MapLibre globe with a daylight atmosphere, framed as a
- * planet rising from the bottom of the viewport (the copy sits in the sky above it, never on top of the Earth).
- * The lines are real routes computed by the VoyageIQ engine (see SHOWCASE.note); the moving highlights only
- * show direction of travel and are not vessels.
+ * Interactive hero globe: NASA Blue Marble imagery on a MapLibre globe with a daylight atmosphere. On wide screens
+ * the Earth fills the right of the viewport (bleeding off the edges) and the copy sits in the light space to its
+ * left; on narrow screens the copy sits above and the Earth fills the lower part. The lines are real routes computed
+ * by the VoyageIQ engine (see SHOWCASE.note); the moving highlights only show direction of travel and are not vessels.
  *
- * The globe centre lies below the viewport, which camera padding cannot reach (MapLibre clamps it to the
- * container), so the map container is taller than the hero and clipped by it. Globe radius does not scale as 2^zoom
- * (the globe projection compensates), so the zoom for a wanted radius is found by measuring the projection.
+ * India is the focal point: the camera sways gently around it (never a free spin that would turn the view to an
+ * empty ocean), pauses while the visitor drags or zooms, and eases back to the India view once they let go.
  */
+
+/** Resting view: India with the northern Indian Ocean below it. */
+export const INDIA_VIEW = { lng: 80, lat: 15 };
+/** Automatic sway around INDIA_VIEW: amplitude in degrees and period in ms. India stays near the globe's centre. */
+const SWAY = { lng: 16, lat: 4, periodMs: 70_000 };
+/** Idle time before the camera starts easing back, and how long the ease-in of the return takes. */
+const RESUME_AFTER_MS = 3500;
+const RESUME_RAMP_MS = 3000;
+/** Fastest the camera glides back towards India after the visitor has moved it away. */
+const RETURN_DEG_PER_S = 22;
+
+/** Where the globe sits for a w×h hero: its screen centre (cx, cy), radius R, and the edge used to measure it. */
 export function heroFrame(w: number, h: number) {
-  let radius: number;
-  let top: number;
-  if (w >= 1024) {
-    top = 0.47;
-    radius = Math.min(h * 0.98, w * 0.62);
-  } else if (w >= 640) {
-    top = 0.52;
-    radius = Math.min(h * 0.75, w * 0.8);
+  let R: number;
+  let cx: number;
+  let cy: number;
+  let measure: 'left' | 'top';
+  if (w >= 1024 && w / h >= 1.05) {
+    R = Math.min(h * 0.62, w * 0.37);
+    cx = w - R * 0.74;
+    cy = h * 0.54;
+    measure = 'left';
   } else {
-    top = 0.6;
-    radius = Math.min(w * 0.92, h * 0.55);
+    // Copy on top, globe below: its top edge sits under the call-to-action buttons.
+    R = Math.min(w * (w < 640 ? 0.84 : 0.7), h * 0.5);
+    const top = h * (w < 640 ? 0.47 : 0.42);
+    cx = w / 2;
+    cy = top + R;
+    measure = 'top';
   }
-  const topPx = Math.round(top * h);
-  const centreY = topPx + radius;
-  const containerH = Math.max(h, Math.ceil(centreY + 4));
-  return { radius, topPx, containerH, padding: { top: Math.max(0, 2 * centreY - containerH), left: 0, right: 0, bottom: 0 } };
+  const padding = {
+    left: Math.max(0, Math.round(2 * cx - w)),
+    right: Math.max(0, Math.round(w - 2 * cx)),
+    top: Math.max(0, Math.round(2 * cy - h)),
+    bottom: Math.max(0, Math.round(h - 2 * cy)),
+  };
+  return { R, cx, cy, measure, padding };
 }
 
-/** Screen y of the globe's visible top edge in the centre column (a point is on the globe when it round-trips). */
-function visibleTop(map: maplibregl.Map, below: number): number {
-  const x = map.getContainer().clientWidth / 2;
-  const onGlobe = (y: number) => Math.abs(map.project(map.unproject([x, y])).y - y) < 1;
+/** Distance from the globe centre to its visible edge along one ray (a point is on the globe when it round-trips). */
+function edgeDistance(map: maplibregl.Map, f: ReturnType<typeof heroFrame>): number {
+  const max = f.measure === 'left' ? f.cx : f.cy;
+  const at = (d: number): [number, number] => (f.measure === 'left' ? [f.cx - d, f.cy] : [f.cx, f.cy - d]);
+  const onGlobe = (d: number) => {
+    const [x, y] = at(d);
+    const p = map.project(map.unproject([x, y]));
+    return Math.abs(p.x - x) < 1 && Math.abs(p.y - y) < 1;
+  };
+  if (onGlobe(max - 1)) return max;
   let lo = 0;
-  let hi = below;
-  if (onGlobe(lo)) return 0;
+  let hi = max - 1;
   for (let i = 0; i < 18; i++) {
     const mid = (lo + hi) / 2;
-    if (onGlobe(mid)) hi = mid;
-    else lo = mid;
+    if (onGlobe(mid)) lo = mid;
+    else hi = mid;
   }
-  return hi;
+  return lo;
 }
 
 /**
- * Zoom at which the globe's visible top edge lands at `topPx` with the camera padding of `frame` (bisection on the
- * live projection: the perspective camera makes the silhouette larger than the 90-degree radius).
+ * Zoom at which the globe's visible radius is `frame.R` (bisection on the live projection: the perspective camera
+ * makes the silhouette larger than the 90-degree radius, and globe radius does not scale as 2^zoom).
  */
 function fitHero(map: maplibregl.Map, frame: ReturnType<typeof heroFrame>): number {
-  const centreY = frame.topPx + frame.radius;
   map.setPadding(frame.padding);
   let lo = 0;
   let hi = 6;
   for (let i = 0; i < 20; i++) {
     const mid = (lo + hi) / 2;
     map.jumpTo({ zoom: mid });
-    if (visibleTop(map, centreY) > frame.topPx) lo = mid;
+    if (edgeDistance(map, frame) < frame.R) lo = mid;
     else hi = mid;
   }
   return (lo + hi) / 2;
 }
 
+/** Shortest signed longitude difference b − a in degrees. */
+const dLng = (a: number, b: number) => ((((b - a) % 360) + 540) % 360) - 180;
+
 export default function HeroGlobe({ ports, onFailed }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const restZoom = useRef(2);
   const [loaded, setLoaded] = useState(false);
   const failed = useRef(onFailed);
   useEffect(() => {
@@ -126,11 +153,10 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
       style.sky = { ...style.sky, 'atmosphere-blend': 1 };
       const host = el.current.parentElement!;
       const f = heroFrame(host.clientWidth, host.clientHeight);
-      el.current.style.height = `${f.containerH}px`;
       map = new maplibregl.Map({
         container: el.current,
         style,
-        center: [74, -6],
+        center: [INDIA_VIEW.lng, INDIA_VIEW.lat],
         zoom: 2,
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         minZoom: 0.4,
@@ -142,7 +168,10 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
         renderWorldCopies: false,
       });
       // The globe projection is only active once the style has loaded; measure then.
-      map.once('style.load', () => map.jumpTo({ zoom: fitHero(map, f) }));
+      map.once('style.load', () => {
+        restZoom.current = fitHero(map, f);
+        map.jumpTo({ zoom: restZoom.current });
+      });
     } catch {
       failed.current();
       return;
@@ -159,6 +188,7 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
     let running = true;
     let visible = true;
     let lastInteract = 0;
+    let interacting = false;
     const reduced = prefersReducedMotion();
 
     map.on('load', () => {
@@ -174,7 +204,7 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
         })),
       };
       map.addSource('showcase', { type: 'geojson', data: routes });
-      map.addLayer({ id: 'showcase-glow', type: 'line', source: 'showcase', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#B9E5DA', 'line-width': 7, 'line-opacity': 0.28, 'line-blur': 4 } });
+      map.addLayer({ id: 'showcase-glow', type: 'line', source: 'showcase', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#BFE9DC', 'line-width': 7, 'line-opacity': 0.28, 'line-blur': 4 } });
       map.addLayer({ id: 'showcase', type: 'line', source: 'showcase', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#EFFFFB', 'line-width': 1.6, 'line-opacity': 0.9 } });
       map.addSource('pulses', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({ id: 'pulses', type: 'line', source: 'pulses', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#FFE7A3', 'line-width': 3, 'line-opacity': 1, 'line-blur': 0.8 } });
@@ -203,6 +233,8 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
       if (reduced) return;
       const t0 = performance.now();
       let lastFrame = 0;
+      let lastTick = t0;
+      let phase = 0;
       const frame = (now: number) => {
         if (!running) return;
         raf = requestAnimationFrame(frame);
@@ -217,22 +249,49 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
           }),
         };
         (map.getSource('pulses') as GeoJSONSource | undefined)?.setData(pulses);
-        // Slow drift eastward while nobody is interacting.
-        if (now - lastInteract > 4000 && !map.isMoving()) {
-          const c = map.getCenter();
-          map.jumpTo({ center: [c.lng + 0.06, c.lat] });
-        }
+        // Controlled sway around India. The phase only advances while the camera is under automatic control, and
+        // the camera follows the sway target with a damped approach whose strength ramps up after the visitor lets
+        // go, so a drag is never undone abruptly and the view always returns to India.
+        const dt = Math.min(100, now - lastTick);
+        lastTick = now;
+        if (interacting || map.isMoving()) return;
+        const idle = now - lastInteract;
+        if (idle < RESUME_AFTER_MS) return;
+        const ramp = Math.min(1, (idle - RESUME_AFTER_MS) / RESUME_RAMP_MS);
+        phase += (dt / SWAY.periodMs) * 2 * Math.PI * ramp;
+        const target = { lng: INDIA_VIEW.lng + SWAY.lng * Math.sin(phase), lat: INDIA_VIEW.lat + SWAY.lat * Math.sin(phase * 0.6 + 0.8) };
+        // Damped approach, capped at RETURN_DEG_PER_S so a long way back (e.g. from the Pacific) is a slow glide.
+        const k = 0.05 * ramp * ramp; // per ~33 ms frame: about a 0.7 s time constant once fully resumed
+        const cap = (RETURN_DEG_PER_S * dt) / 1000;
+        const step = (d: number) => Math.max(-cap, Math.min(cap, d * k));
+        const c = map.getCenter();
+        const z = map.getZoom();
+        map.jumpTo({ center: [c.lng + step(dLng(c.lng, target.lng)), c.lat + step(target.lat - c.lat)], zoom: z + (restZoom.current - z) * k });
       };
       raf = requestAnimationFrame(frame);
     });
 
+    // Visitor interaction pauses the automatic camera; programmatic moves (no originalEvent) do not count.
     const touch = () => {
       lastInteract = performance.now();
     };
-    map.on('mousedown', touch);
-    map.on('touchstart', touch);
+    const down = () => {
+      interacting = true;
+      touch();
+    };
+    const up = () => {
+      interacting = false;
+      touch();
+    };
+    map.on('mousedown', down);
+    map.on('touchstart', down);
+    map.on('mouseup', up);
+    map.on('touchend', up);
+    map.on('touchcancel', up);
     map.on('wheel', touch);
-    map.on('dragstart', touch);
+    map.on('movestart', (e) => e.originalEvent && touch());
+    map.on('moveend', (e) => e.originalEvent && touch());
+    window.addEventListener('mouseup', up);
 
     const io = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
@@ -247,12 +306,11 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
         const host = container.parentElement;
         if (!host) return;
         const f = heroFrame(host.clientWidth, host.clientHeight);
-        container.style.height = `${f.containerH}px`;
-        map.resize();
+          map.resize();
         const from = map.getZoom();
-        const zoom = fitHero(map, f);
+        restZoom.current = fitHero(map, f);
         map.jumpTo({ zoom: from });
-        map.easeTo({ zoom, duration: prefersReducedMotion() ? 0 : 400 });
+        map.easeTo({ zoom: restZoom.current, duration: prefersReducedMotion() ? 0 : 400 });
       }, 150);
     };
     window.addEventListener('resize', onResize);
@@ -262,6 +320,7 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
       cancelAnimationFrame(raf);
       clearTimeout(resizeTimer);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('mouseup', up);
       io.disconnect();
       map.remove();
       mapRef.current = null;
@@ -282,7 +341,7 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
   return (
     <div
       ref={el}
-      className={`absolute inset-x-0 top-0 transition-opacity duration-1000 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+      className={`absolute inset-0 transition-opacity duration-1000 ${loaded ? 'opacity-100' : 'opacity-0'}`}
       role="img"
       aria-label="Interactive globe showing major ports and example routes computed by VoyageIQ. Drag to rotate; use two fingers on touch screens, or Ctrl and scroll, to zoom."
     />

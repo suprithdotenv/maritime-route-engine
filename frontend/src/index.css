@@ -4,23 +4,28 @@
 @import "maplibre-gl/dist/maplibre-gl.css" layer(components);
 @import "@fontsource-variable/inter";
 
+/* Wide hero layout: globe beside the copy (matches heroFrame in landing/HeroGlobe.tsx). */
+@custom-variant wide (@media (min-width: 1024px) and (min-aspect-ratio: 21/20));
+
 @theme {
   --font-sans: "Inter Variable", Inter, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 
   /* Surfaces (light ocean palette). Names are kept from the first theme: abyss is the page, deep a tinted band,
      panel the card surface, raised a subtle fill. */
-  --color-abyss: #F8FAFC;
+  --color-abyss: #FAFCFA;
   --color-deep: #EEF6FA;
   --color-panel: #FFFFFF;
   --color-raised: #F2F7FA;
   --color-line: #DCE8EF;
 
   /* Ocean palette */
-  --color-mist: #DCEFF8;
+  --color-mist: #D9EFF8;
   --color-sky: #7CC9E8;
-  --color-ocean: #267DA8;
-  --color-foam: #B9E5DA;
+  --color-ocean: #1F7AAB; /* #2587B8 refined to keep white button text at WCAG AA (4.7:1) */
+  --color-foam: #BFE9DC;
+  --color-reef: #39B8B0;
+  --color-deepsea: #164E63;
 
   /* Text */
   --color-ink: #173B50;
@@ -28,8 +33,8 @@
   --color-faint: #5F7686;
 
   /* Signal colours */
-  --color-accent: #267DA8;
-  --color-accent-strong: #1D6A91;
+  --color-accent: #1F7AAB;
+  --color-accent-strong: #164E63;
   --color-ok: #1E8A66;
   --color-warn: #A86A12;
   --color-danger: #C0392B;
@@ -81,9 +86,9 @@ input, select, textarea { color-scheme: light; }
 }
 .field::placeholder { color: #7F93A0; }
 .field:hover { border-color: #BCD3E0; }
-.field:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 3px rgba(38, 125, 168, 0.16); }
+.field:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 3px rgba(37, 135, 184, 0.16); }
 
-:focus-visible { outline: 2px solid rgba(38, 125, 168, 0.85); outline-offset: 2px; }
+:focus-visible { outline: 2px solid rgba(37, 135, 184, 0.85); outline-offset: 2px; }
 
 /* ---------------------------------------------------------------- map chrome */
 .maplibregl-map { font-family: var(--font-sans); background: var(--color-mist); }

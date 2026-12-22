@@ -20,7 +20,7 @@ const C = {
   prev: '#9AAFBD',
   zone: '#D64A3A',
   zoneOff: '#9AA9B4',
-  port: '#267DA8',
+  port: '#2587B8',
 };
 
 // ------------------------------------------------------------------ ports
@@ -51,7 +51,7 @@ export function PortsLayer({ map, ports, selectedId, onClick }: {
       {
         id: 'ports-cluster', type: 'circle', source: 'ports', filter: ['has', 'point_count'],
         paint: {
-          'circle-color': ['step', ['get', 'point_count'], '#7CC9E8', 25, '#3B97C4', 100, '#267DA8'],
+          'circle-color': ['step', ['get', 'point_count'], '#7CC9E8', 25, '#3B97C4', 100, '#2587B8'],
           'circle-radius': ['step', ['get', 'point_count'], 13, 25, 17, 100, 22],
           'circle-stroke-color': 'rgba(255,255,255,0.95)', 'circle-stroke-width': 2.5, 'circle-opacity': 0.92,
         },
@@ -71,7 +71,7 @@ export function PortsLayer({ map, ports, selectedId, onClick }: {
       },
       {
         id: 'ports-selected', type: 'circle', source: 'ports', filter: ['==', ['get', 'id'], ''],
-        paint: { 'circle-radius': 13, 'circle-color': 'rgba(38,125,168,0.15)', 'circle-stroke-color': '#173B50', 'circle-stroke-width': 2.5 },
+        paint: { 'circle-radius': 13, 'circle-color': 'rgba(37,135,184,0.15)', 'circle-stroke-color': '#173B50', 'circle-stroke-width': 2.5 },
       },
       {
         id: 'ports-label', type: 'symbol', source: 'ports', minzoom: 5, filter: ['!', ['has', 'point_count']],

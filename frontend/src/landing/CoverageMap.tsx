@@ -72,7 +72,7 @@ export default function CoverageMap({ ports, passages, onFailed }: Props) {
         features: ports.map((p) => ({ type: 'Feature', properties: { name: p.name, country: p.country, region: p.region, big: p.harbor_size === 'Large' || p.harbor_size === 'Medium' }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } })),
       };
       map.addSource('ports', { type: 'geojson', data: pts });
-      map.addLayer({ id: 'ports', type: 'circle', source: 'ports', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 0.3, ['case', ['get', 'big'], 3, 1.8], 5, ['case', ['get', 'big'], 6, 3.5]], 'circle-color': '#267DA8', 'circle-opacity': ['case', ['get', 'big'], 0.95, 0.55], 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': ['case', ['get', 'big'], 1, 0.4] } });
+      map.addLayer({ id: 'ports', type: 'circle', source: 'ports', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 0.3, ['case', ['get', 'big'], 3, 1.8], 5, ['case', ['get', 'big'], 6, 3.5]], 'circle-color': '#2587B8', 'circle-opacity': ['case', ['get', 'big'], 0.95, 0.55], 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': ['case', ['get', 'big'], 1, 0.4] } });
 
       const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'viq-popup', offset: 10 });
       const show = (html: (p: Record<string, unknown>) => string) => (e: maplibregl.MapLayerMouseEvent) => {
