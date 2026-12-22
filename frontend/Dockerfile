@@ -1,0 +1,26 @@
+# VoyageIQ web UI: static build served by unprivileged nginx, which also reverse-proxies /api to the backend
+# (same origin, so no CORS is needed). Deployable on its own; see docs/DEPLOYMENT.md.
+FROM node:22-alpine AS build
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+# Empty = same origin (nginx proxies /api). Set to https://api.example.com when the API is on another origin.
+ARG VITE_API_BASE_URL=""
+ARG VITE_MAPILLARY_TOKEN=""
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL VITE_MAPILLARY_TOKEN=$VITE_MAPILLARY_TOKEN
+RUN npm run typecheck && npm test && npx vite build
+
+FROM nginxinc/nginx-unprivileged:1.27-alpine
+LABEL org.opencontainers.image.title="voyageiq-web"
+COPY docker/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /src/dist /usr/share/nginx/html
+# BACKEND_URL: where nginx forwards /api, /docs and /openapi.json (the compose service name by default).
+# CSP_CONNECT_SRC: origins the page may call; add the API origin if VITE_API_BASE_URL points elsewhere.
+# REAL_IP_FROM: address of a trusted reverse proxy in front of nginx (default: trust no one's X-Forwarded-For).
+ENV BACKEND_URL=http://backend:8000 \
+    REAL_IP_FROM=127.0.0.1/32 \
+    CSP_CONNECT_SRC="'self' https://commons.wikimedia.org https://graph.mapillary.com" \
+    NGINX_ENVSUBST_FILTER="BACKEND_URL|CSP_CONNECT_SRC|REAL_IP_FROM"
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1

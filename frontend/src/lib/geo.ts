@@ -55,3 +55,77 @@ export const fmtCoord = (p: LonLat | Position) => {
   const [lon, lat] = Array.isArray(p) ? p : [p.lon, p.lat];
   return `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(4)}°${lon >= 0 ? 'E' : 'W'}`;
 };
+
+/** Initial great-circle bearing a→b in degrees (0 = north, clockwise). */
+export function bearingDeg(a: Position, b: Position): number {
+  const [l1, p1, l2, p2] = [rad(a[0]), rad(a[1]), rad(b[0]), rad(b[1])];
+  const y = Math.sin(l2 - l1) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(l2 - l1);
+  return (deg(Math.atan2(y, x)) + 360) % 360;
+}
+
+/** Point `km` kilometres from `p` on initial bearing `brg` (degrees). */
+export function destinationPoint(p: LonLat, brg: number, km: number): LonLat {
+  const d = km / R_KM;
+  const t = rad(brg);
+  const p1 = rad(p.lat);
+  const l1 = rad(p.lon);
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(t));
+  const l2 = l1 + Math.atan2(Math.sin(t) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return { lon: wrapLon(deg(l2)), lat: deg(p2) };
+}
+
+/**
+ * Route prepared for along-track interpolation. Longitudes are "unwrapped" (consecutive
+ * points never jump more than 180°) so segments crossing the antimeridian interpolate the short way.
+ */
+export interface TrackModel {
+  pts: Position[]; // unwrapped
+  cum: number[]; // cumulative km at each vertex
+  totalKm: number;
+}
+
+export function buildTrack(coords: Position[]): TrackModel {
+  const pts: Position[] = [];
+  coords.forEach((c, i) => {
+    if (i === 0) {
+      pts.push([c[0], c[1]]);
+      return;
+    }
+    const prev = pts[i - 1][0];
+    let lon = c[0];
+    while (lon - prev > 180) lon -= 360;
+    while (lon - prev < -180) lon += 360;
+    pts.push([lon, c[1]]);
+  });
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + haversineKm(pts[i - 1], pts[i]));
+  return { pts, cum, totalKm: cum[cum.length - 1] ?? 0 };
+}
+
+/** Index of the segment containing along-track distance `km` (binary search). */
+export function segmentAt(t: TrackModel, km: number): number {
+  let lo = 0;
+  let hi = t.cum.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (t.cum[mid] <= km) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Position (wrapped to ±180) and course over ground at along-track distance `km`. */
+export function trackPosition(t: TrackModel, km: number): { pos: LonLat; course: number } {
+  if (t.pts.length === 0) return { pos: { lon: 0, lat: 0 }, course: 0 };
+  if (t.pts.length === 1) return { pos: { lon: wrapLon(t.pts[0][0]), lat: t.pts[0][1] }, course: 0 };
+  const k = Math.max(0, Math.min(t.totalKm, km));
+  const i = Math.min(segmentAt(t, k), t.pts.length - 2);
+  const a = t.pts[i];
+  const b = t.pts[i + 1];
+  const seg = t.cum[i + 1] - t.cum[i];
+  const f = seg > 0 ? (k - t.cum[i]) / seg : 0;
+  const lon = a[0] + (b[0] - a[0]) * f; // pieces are ≤ 20 km, linear interpolation is adequate
+  const lat = a[1] + (b[1] - a[1]) * f;
+  return { pos: { lon: wrapLon(lon), lat }, course: bearingDeg(a, b) };
+}

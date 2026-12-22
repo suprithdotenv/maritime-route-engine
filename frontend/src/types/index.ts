@@ -301,14 +301,13 @@ export interface Endpoint extends LonLat {
   portId?: string;
 }
 
+/** What a click on the main map currently does. */
 export type MapMode =
-  | 'none'
-  | 'origin'
-  | 'destination'
-  | 'waypoint'
-  | 'zone-polygon'
-  | 'zone-circle'
-  | 'position';
+  | { kind: 'none' }
+  | { kind: 'pick'; target: 'origin' | 'destination' | number } // number = stop index
+  | { kind: 'zone-polygon' }
+  | { kind: 'zone-circle' }
+  | { kind: 'position' };
 
 export type HealthState =
   | { kind: 'loading' }
@@ -320,3 +319,99 @@ export type HealthState =
 export type ZoneDraft =
   | { kind: 'polygon'; vertices: Position[]; closed: boolean }
   | { kind: 'circle'; center: Position | null; radiusKm: number };
+
+// -------------------------------------------------------------------- meta
+export interface MetaPassage {
+  id: string;
+  name: string;
+  supported: boolean;
+  bbox: [number, number, number, number] | null; // [minLon, minLat, maxLon, maxLat]
+  note: string | null;
+}
+
+export interface MetaResponse {
+  limits: {
+    max_waypoints: number;
+    max_validate_points: number;
+    max_alternatives: number;
+    refinement_levels: number[];
+    route_rate_limit_per_minute: number;
+    max_inline_zones?: number;
+    route_compute_budget_s?: number;
+  };
+  /** open: anyone may change shared zones/vessels; token/disabled: visitors keep their own in the browser. */
+  write_access?: 'open' | 'token' | 'disabled';
+  passages: MetaPassage[];
+}
+
+// ----------------------------------------------------------------- vessels
+export const VESSEL_TYPES = ['container', 'bulk_carrier', 'tanker', 'lng_carrier', 'general_cargo', 'ro_ro', 'passenger', 'other'] as const;
+export const FUEL_TYPES = ['VLSFO', 'HFO', 'LFO', 'MDO', 'MGO', 'LNG'] as const;
+
+export interface VesselIn {
+  name: string;
+  vessel_type: (typeof VESSEL_TYPES)[number];
+  imo_number?: string | null;
+  dwt_t?: number | null;
+  length_m?: number | null;
+  beam_m?: number | null;
+  design_draft_m?: number | null;
+  service_speed_kn: number;
+  ref_speed_kn?: number | null;
+  ref_consumption_tpd?: number | null;
+  fuel_type?: string;
+  data_source?: string;
+}
+
+export interface Vessel extends VesselIn {
+  id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// ---------------------------------------------------------------- evaluate
+export interface EvaluateRequest {
+  route_set_id?: string | null;
+  candidate_ids?: string[] | null;
+  coordinates?: Position[] | null;
+  /** Saved vessel id, or `vessel` for an unsaved profile (exactly one of the two). */
+  vessel_id?: string | null;
+  vessel?: VesselIn | null;
+  speed_kn?: number | null;
+  departure_time: string;
+  include_conditions?: boolean;
+}
+
+export interface Estimate {
+  quantity: string;
+  value: number | null;
+  units: string;
+  method: string;
+  method_version?: string;
+  low?: number | null;
+  high?: number | null;
+  assumptions: string[];
+  coverage?: number | null;
+  abstained: boolean;
+  reason: string;
+}
+
+export interface CandidateEvaluation {
+  candidate_id: string;
+  label: string;
+  distance_km: number;
+  duration: Estimate;
+  eta: Estimate;
+  fuel: Estimate;
+  co2: Estimate;
+  conditions_summary: unknown;
+  conditions_provider: unknown;
+}
+
+export interface EvaluateResponse {
+  vessel: Vessel;
+  speed_kn: number;
+  departure_time: string;
+  evaluations: CandidateEvaluation[];
+  notice: string;
+}
