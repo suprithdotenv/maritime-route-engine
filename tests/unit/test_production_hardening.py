@@ -305,6 +305,33 @@ def test_chunked_body_over_limit_is_413(client, monkeypatch):
     assert r.status_code == 413 and r.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
 
 
+def test_early_rejections_carry_security_headers(client, monkeypatch):
+    """413/429 produced before routing must still carry the security headers (PRI-014)."""
+    big = client.post("/api/v1/routes/validate", content=b" " * (settings.max_body_bytes + 1),
+                      headers={"Content-Type": "application/json"})
+    monkeypatch.setattr(settings, "api_rate_limit_per_minute", 1)
+    api_limiter.clear()
+    try:
+        client.get("/api/v1/ports")
+        limited = client.get("/api/v1/ports")
+    finally:
+        api_limiter.clear()
+    for r, code in ((big, 413), (limited, 429)):
+        assert r.status_code == code
+        assert r.headers["X-Content-Type-Options"] == "nosniff" and r.headers["X-Frame-Options"] == "DENY"
+        assert r.headers.get("X-Request-ID")
+
+
+def test_only_the_actually_shortest_candidate_is_labelled_shortest(client):
+    """Refinement can reorder candidates; the label must follow the final distances (PRI-012)."""
+    res = client.post("/api/v1/routes/candidates", json={**_route_body(), "max_alternatives": 3}).json()
+    cands = res["candidates"]
+    assert cands and cands[0]["label"] == "Shortest distance"
+    assert [c["label"] for c in cands].count("Shortest distance") == 1
+    dists = [c["distance_km"] for c in cands]
+    assert dists[0] == min(dists)
+
+
 def test_unhandled_error_hides_internals(client, world, monkeypatch):
     _, _, engine = world
 

@@ -137,9 +137,14 @@ def test_health_readiness_and_legacy_health(client, monkeypatch):
     cold = RouteEngine(spatial=si, graph=GlobalRoutingGraph(cache_path=None, spatial=si, dataset_fingerprint="x",
                                                             passages={}))
     monkeypatch.setitem(app.dependency_overrides, get_engine, lambda: cold)
+    from app.core.status import engine_status
+    # Process-wide state: without a dataset an earlier app startup in this run leaves it "failed".
+    monkeypatch.setattr(engine_status, "state", "loading")
     r = client.get("/api/v1/health")
     assert r.status_code == 503 and r.json()["status"] == "not_ready" and not si.is_ready
     _envelope(client.post("/api/v1/routes/candidates", json=ROUTE), 503, "ENGINE_NOT_READY")
+    monkeypatch.setattr(engine_status, "state", "failed")
+    _envelope(client.post("/api/v1/routes/candidates", json=ROUTE), 503, "ENGINE_UNAVAILABLE")
     legacy = client.get("/health")
     assert legacy.status_code == 200 and legacy.json()["status"] in ("healthy", "degraded")
 
