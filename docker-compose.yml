@@ -1,0 +1,52 @@
+# Local production-like stack:  docker compose up --build   ->  http://localhost:8080
+# Uses the dataset already on this machine (./data/cache, read-only). For a server, add the production overlay:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d      (see docs/DEPLOYMENT.md)
+name: voyageiq
+
+services:
+  backend:
+    build: .
+    image: ${VOYAGEIQ_API_IMAGE:-voyageiq-api:local}
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      VOYAGEIQ_ENV: production
+      # Compose-local default so `docker compose up` works without a .env; set your own in .env for servers.
+      VOYAGEIQ_ADMIN_TOKEN: ${VOYAGEIQ_ADMIN_TOKEN:-local-compose-admin-token-change-me}
+      VOYAGEIQ_CORS_ORIGINS: ${VOYAGEIQ_CORS_ORIGINS:-http://localhost:8080}
+      # Only nginx (frontend service) talks to the API; trust its X-Forwarded-For.
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - ${VOYAGEIQ_LOCAL_DATA:-./data/cache}:/data/cache:ro
+      - state:/state
+    expose:
+      - "8000"
+    ports:
+      - "127.0.0.1:8000:8000"      # API directly, for debugging (localhost only)
+    mem_limit: ${VOYAGEIQ_MEM_LIMIT:-6g}
+    stop_grace_period: 40s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  frontend:
+    build:
+      context: ./frontend
+    image: ${VOYAGEIQ_WEB_IMAGE:-voyageiq-web:local}
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "${VOYAGEIQ_HTTP_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  state:
