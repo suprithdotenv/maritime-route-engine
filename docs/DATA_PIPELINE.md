@@ -68,12 +68,17 @@ Then set `VOYAGEIQ_DATA_BASE_URL=https://<public-bucket-host>/voyageiq/$V` on th
 `docker/entrypoint.sh` runs `fetch --quick` before starting the API when `VOYAGEIQ_DATA_BASE_URL` is set
 (`VOYAGEIQ_FETCH_VERIFY_FULL=true` re-hashes everything on every start instead):
 
-1. Download `artifacts.manifest.json`; reject it if it is invalid or lists any file outside the known set.
+1. Download `artifacts.manifest.json`; reject it if it is invalid, lists any file outside the known set, or
+   (when `VOYAGEIQ_DATA_MANIFEST_SHA256` / `--manifest-sha256` is set) does not match the pinned hash.
 2. For each file: skip if already present with the right size (`--quick`) or hash; otherwise download to
    `<name>.part`, check size and SHA-256, then atomically rename. A failed or interrupted download never
    leaves a partially installed dataset, and the previous files stay in place until the new ones verify.
 3. Write the manifest last.
-4. HTTPS is required (`--allow-http` exists for local testing only).
+4. HTTPS is required for every request, including redirects (`--allow-http` exists for local testing only).
+   Verified downloads are staged as `<name>.staged` and reused by the next attempt if a later file fails.
+5. The entrypoint retries three times (0/10/30 s). If storage stays unreachable but an installed dataset
+   passes `verify --quick`, the API starts with it and logs a warning; otherwise it starts not-ready and
+   `/api/v1/health` explains why.
 
 At startup the server then:
 - loads the parquet (streaming, ~4.5 s, ~3.5 GB RSS) and checks CRS, polygon count

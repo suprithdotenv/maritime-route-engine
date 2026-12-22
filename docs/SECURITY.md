@@ -15,16 +15,16 @@ the **operator token**, and the **host**.
 | Threat | Control |
 |---|---|
 | Anonymous tampering with shared zones/vessels/voyages | `VOYAGEIQ_WRITE_ACCESS=token` (production default; `open` refused at startup in production); bearer token ≥ 24 chars, constant-time comparison; separate write rate limit |
-| CPU exhaustion by expensive routes | Per-IP route limit (30/min), one computation per process with bounded queue (8, 30 s), 60 s cooperative compute budget, caps on waypoints/alternatives/zones/points |
+| CPU exhaustion by expensive routes | Per-IP route limit (30/min); per client (IPv6 per /64) one computation in flight or queued and 120 engine-seconds per 10 min; one computation per process with bounded queue (8, 75 s); 60 s compute budget checked inside the exact water test, refinement and validation; 30 s per harbour search; caps on waypoints/alternatives/zones/points and 200,000 km for validated polylines. Residual: an attacker with many IPs can still fill the queue — use an edge rate limiter (e.g. Cloudflare) if targeted |
 | Request flooding | Per-IP API limit (600/min), bounded limiter state (idle keys swept, table capped), nginx/Caddy in front |
 | Memory exhaustion via large bodies | 2 MiB limit enforced while streaming (also for chunked bodies) and in nginx |
 | Process crash via concurrency (GEOS) | Compute gate serialises all geometry work (regression test spawns concurrent load in a subprocess) |
 | IP spoofing to evade limits | uvicorn trusts `X-Forwarded-For` only from `FORWARDED_ALLOW_IPS`; nginx only from the TLS proxy's fixed address; nginx overwrites the header it forwards |
-| Malicious or corrupted data artifacts | SHA-256 manifest; the graph pickle is verified **before** unpickling; fetch accepts only known file names over HTTPS, verifies size and hash, installs all-or-nothing |
-| Information disclosure | Generic 500 body with request id only; readiness shows reason codes, not paths; debug endpoint off in production; no server header; API docs can be disabled |
+| Malicious or corrupted data artifacts | SHA-256 manifest; the graph pickle is verified **before** unpickling; fetch accepts only known file names over HTTPS (redirects included), verifies size and hash, installs all-or-nothing; optional manifest hash pin `VOYAGEIQ_DATA_MANIFEST_SHA256` against a tampered bucket |
+| Information disclosure | Generic 500 body with request id only; readiness shows reason codes, not paths; debug endpoint off in production; no server header; API docs off by default in production; security headers also on early 413/429 responses |
 | Browser attacks (XSS, clickjacking) | CSP (`script-src 'self'`, `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `nosniff`, strict referrer policy, Permissions-Policy, HSTS (Caddy); React escapes output; CORS empty by default in production (UI is same-origin) |
-| Container escape / lateral movement | Non-root users (uid 10001, nginx-unprivileged), no secrets in images, backend not published on public ports, read-only data mount locally |
-| Supply chain | Pinned Python dependencies, `package-lock.json`; CI runs `pip-audit --strict`, `npm audit --audit-level=high`, gitleaks, Trivy (fails on fixable critical) |
+| Container escape / lateral movement | Non-root users (uid 10001, nginx-unprivileged); application code root-owned and read-only (only `/data` and `/state` writable); no secrets in images; backend port never published; local UI bound to 127.0.0.1; read-only data mount locally |
+| Supply chain | Pinned Python dependencies, `package-lock.json`; CI runs `pip-audit --strict`, `npm audit --audit-level=high`, gitleaks, Trivy on both images (fails on fixable critical); GitHub Actions pinned to commit SHAs; Dependabot |
 | Secrets in the repository | `.env*` gitignored, `.env.example` only; CI gitleaks scan; deploy credentials only in GitHub environment secrets |
 
 ## Operator checklist

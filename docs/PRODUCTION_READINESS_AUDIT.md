@@ -43,7 +43,8 @@ UX; **Low** = hygiene.
   runs crashed. FastAPI runs sync endpoints on a 40-thread pool, so two simultaneous users were enough.
 - **Root cause:** GEOS prepared geometries cache lazily-built internal indexes and are not thread-safe.
 - **Fix:** process-wide re-entrant `ComputeGate` (`app/core/concurrency.py`) around every computation; a
-  bounded wait queue (`VOYAGEIQ_ROUTE_QUEUE_MAX`, default 8) and wait timeout (30 s); callers beyond that get
+  bounded wait queue (`VOYAGEIQ_ROUTE_QUEUE_MAX`, default 8) and wait timeout (30 s, later 75 s — see
+  PRI-001 below); callers beyond that get
   `503 ENGINE_BUSY` with `Retry-After`. Scaling is by processes/replicas, not threads (docs/ARCHITECTURE.md).
 - **Verification:** `tests/unit/test_production_hardening.py::test_concurrent_requests_do_not_crash_process`
   (subprocess, 40 rounds × 12 threads): 0 crashes; 16 parallel HTTP requests against the container: no
@@ -129,6 +130,32 @@ UX; **Low** = hygiene.
 - **017:** readiness exposes reason codes, never filesystem paths.
 - **018:** legacy `traversed_chokepoints` returned passage ids since `9adf75a`; restored names (caught by the
   real-data tests, which had been failing).
+
+### Independent review round (PRI-001 … PRI-019)
+
+An independent reviewer re-tested the hardened build (docs/PRODUCTION_REVIEW.md, PRODUCTION_ISSUES.md) and
+found that some fixes above did not hold under adversarial use. Fixed in commits `700b77e` and `083dade`:
+
+- **PRI-001 (High) — one client could starve everyone:** a cold arbitrary-point request held the single
+  engine for 84 s; other users got 503 after waiting 30 s. Now: per-client fair share (1 computation in flight
+  or queued, 120 engine-seconds / 10 min, IPv6 per /64), 30 s cap per harbour search, queue wait 75 s > budget,
+  and a faster exact water test (seam union clipped to the segment box: 0 mismatches on 4,000 real segments,
+  9.3× faster). Same scenario: heavy request 8.2 s, the client's extra requests 429, others served ≤ 6.6 s.
+- **PRI-002 (High) — the 60 s budget was not enforced** inside the exact water test, refinement graph
+  building or validation (90 s routes, 65.5 s validation). Checks added there; 20,000-point validation now
+  57.9 s; polylines above 200,000 km rejected.
+- **PRI-003 (Medium) — memory:** GEOS prepared indexes grow to 7.7 GB when all coastlines are touched; a
+  watchdog resets them above 5,000 MB RSS (0.1 s). 96 varied requests: peak 5.24 GB under the 6 GB limit.
+- **PRI-006 (Medium) — Rotterdam→Hamburg 727–999 km:** refined legs were discarded when a single segment
+  clipped land; failing segments are now repaired. 530–600 km depending on endpoints (great circle 415 km).
+  64 routes / 347,018 one-km samples: 0 dry points.
+- **Medium/Low:** tested backup/restore scripts (PRI-004), start with the installed dataset when storage
+  is unreachable (005), safe compose defaults (008), SHA-pinned actions, both images scanned, `:latest` only
+  for tags, automatic rollback (009/010), stored route-set cap (011), labels (012), bounded caches (013),
+  headers on early responses (014), HTTPS-only redirects and manifest pin (015), API docs off in production
+  (016), prune tests (017), docs corrected (018), read-only application code (019).
+- **PRI-007:** Stockholm's inner harbour still returns `PORT_NOT_CONNECTABLE` (documented limitation);
+  Oslo and Vancouver now connect (12 s, 4 s cold).
 
 ### PRA-021 — not for navigation
 VoyageIQ is decision support, not certified navigation software (not ECDIS, not IHO S-57/S-101). It does not

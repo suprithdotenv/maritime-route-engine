@@ -27,15 +27,25 @@ dc logs backend | grep <request_id>                  # one request
 ```
 
 Useful messages: `Routing engine ready in …s`, `Loaded N precomputed port connectors`, `Routing engine failed to initialise [<CODE>]`,
-`ENGINE_BUSY`, `ROUTE_TIMEOUT`, `Pruned N route sets`.
+`ENGINE_BUSY`, `ROUTE_TIMEOUT`, `Pruned N route sets`, `Reset prepared geometry indexes`,
+`WARNING: could not reach … serving the installed dataset`.
 
 ## Capacity and tuning
 
-- One computation at a time per process; 0.1–9 s for catalogue-port routes, up to ~30 s for cold arbitrary
-  fjord points. Up to 8 requests wait (≤ 30 s); more get `503 ENGINE_BUSY` with `Retry-After`. The UI retries
-  once automatically.
-- Memory: plan 4.5 GB steady for the API; `mem_limit` is 6 GB (`VOYAGEIQ_MEM_LIMIT`). If the container is
-  OOM-killed (`docker inspect … State.OOMKilled`), raise the limit / host size — do not add workers.
+- One computation at a time per process; 0.1–5 s for catalogue-port routes, 1–13 s measured for a cold
+  arbitrary coastal point (each point's harbour search is capped at 30 s, the whole request at 60 s →
+  `503 ROUTE_TIMEOUT`). Up to 8 requests wait (≤ 75 s); more get `503 ENGINE_BUSY` with `Retry-After`. The UI
+  retries once automatically.
+- Fair share: each client (IP; IPv6 per /64) has one computation in flight or queued and 120 engine-seconds
+  per 10 minutes; beyond that `429 RATE_LIMITED` (scope `route concurrency` / `route compute time`). Tested:
+  three heavy cold requests from one client and three normal ones from others — the others were served in
+  ≤ 6.6 s. A determined attacker with many IPs can still fill the queue; put Cloudflare or similar in front
+  if that matters.
+- Memory: ~3.5 GB when ready. GEOS prepared indexes grow as coastlines are touched (up to 7.7 GB if all
+  are), so the API resets them under the engine lock when RSS exceeds `VOYAGEIQ_PREPARED_RESET_RSS_MB`
+  (5,000; ~0.1 s, log `Reset prepared geometry indexes`). Measured peak 5.24 GB over 96 varied requests;
+  `mem_limit` is 6 GB (`VOYAGEIQ_MEM_LIMIT`). If the container is OOM-killed (`docker inspect …
+  State.OOMKilled`), raise the limit / host size and the threshold together — do not add workers.
 - Abuse: per-IP limits (30 route requests/min, 600 API requests/min). Lower them in `.env` if a single client
   dominates; block persistent abusers at the firewall or Caddy.
 - More capacity = more replicas (ARCHITECTURE.md → Concurrency model).
@@ -50,7 +60,7 @@ Useful messages: `Routing engine ready in …s`, `Loaded N precomputed port conn
 | Rotate the admin token | New value in `.env` → `dc up -d backend` (old token stops working immediately) |
 | Inspect database | `dc exec backend python -c "import sqlite3;print(sqlite3.connect('/state/voyageiq.db').execute('select count(*) from exclusion_zones').fetchone())"` |
 | OS updates | `apt-get upgrade` monthly; reboot → containers restart (`restart: unless-stopped`) |
-| Image updates | CI rebuilds on every release; Trivy fails CI on fixable critical CVEs |
+| Image updates | CI rebuilds on every release; Trivy scans both images and fails CI on fixable critical CVEs; Dependabot opens weekly update PRs (actions are pinned to commit SHAs — review upstream before merging) |
 
 Route sets older than 72 h are pruned hourly (kept if a voyage references them).
 
@@ -62,19 +72,27 @@ What needs backing up:
 - Not needed: the `data` volume (re-fetched from object storage), images (GHCR), Caddy certificates
   (re-issued; the `caddy_data` volume avoids hitting rate limits on rebuilds).
 
-Daily online backup (SQLite's backup API is safe while the server runs), e.g. from cron on the VM:
+Daily online backup with `deploy/backup.sh` (SQLite's backup API, safe while the server runs; the copy is
+integrity-checked and nothing is left in the volume), e.g. from cron on the VM:
 
 ```bash
-docker compose -f /opt/voyageiq/docker-compose.yml -f /opt/voyageiq/docker-compose.prod.yml exec -T backend \
-  python -c "import sqlite3; s=sqlite3.connect('/state/voyageiq.db'); d=sqlite3.connect('/state/backup.db'); s.backup(d); d.close()"
-docker cp voyageiq-backend-1:/state/backup.db /var/backups/voyageiq-$(date +%F).db
+cd /opt/voyageiq && export COMPOSE="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
+deploy/backup.sh /var/backups/voyageiq-$(date +%F).db
 find /var/backups -name 'voyageiq-*.db' -mtime +14 -delete
 # then copy /var/backups off the host (e.g. rclone to a private bucket)
 ```
 
-**Restore:** stop the backend (`dc stop backend`), copy the file into the volume as `/state/voyageiq.db`
-(`docker cp backup.db voyageiq-backend-1:/state/voyageiq.db` while stopped, or via a helper container), start
-it (`dc start backend`). Migrations run automatically.
+**Restore** (stops the API for a few seconds):
+
+```bash
+cd /opt/voyageiq && COMPOSE="docker compose -f docker-compose.yml -f docker-compose.prod.yml" \
+  deploy/restore.sh /var/backups/voyageiq-2026-12-01.db
+```
+
+The script checks the file, streams it into the volume, removes the old `-wal`/`-shm` files (they belong
+to the replaced database; left in place they corrupt it) and sets ownership to the API's user (uid 10001;
+a file copied in as root makes every write fail with 500). Migrations run on start. Tested end to end:
+backup → delete a zone → restore → zone back, writes succeed.
 
 **Lost VM:** new VM → DEPLOYMENT.md steps 2–5 with the saved `.env` → restore the latest database backup.
 The dataset downloads itself. Expect ~15 min plus DNS propagation if the IP changes.

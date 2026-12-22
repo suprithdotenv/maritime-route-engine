@@ -2,7 +2,7 @@
 
 Base path `/api/v1`. JSON in and out. Coordinates are WGS-84 `{"lon": …, "lat": …}` (lon −180…180, lat
 −90…90); distances in km and nautical miles. The interactive OpenAPI schema is at `/docs` and `/openapi.json`
-(set `VOYAGEIQ_ENABLE_API_DOCS=false` to hide them). The legacy MVP endpoints (`POST /route`, `/api/route`,
+(served in development; off by default in production — `VOYAGEIQ_ENABLE_API_DOCS=true` enables them). The legacy MVP endpoints (`POST /route`, `/api/route`,
 `GET /health`) are kept for compatibility; new clients should use `/api/v1`.
 
 ## Endpoints
@@ -102,7 +102,7 @@ Every non-2xx response under `/api/v1` has the same envelope, and every response
 | 500 | `INTERNAL_ERROR` | Bug; no internals exposed | Report the request id |
 | 503 | `ENGINE_NOT_READY` | Dataset still loading; `Retry-After: 10` | Retry |
 | 503 | `ENGINE_UNAVAILABLE` | Startup failed (`details.reason_code`) | Operator must fix data |
-| 503 | `ENGINE_BUSY` | Route queue full or waited > 30 s; `Retry-After` | Retry after the delay |
+| 503 | `ENGINE_BUSY` | Route queue full or waited > 75 s; `Retry-After` | Retry after the delay |
 | 503 | `ROUTE_TIMEOUT` | Computation exceeded the 60 s budget (`details.stage`) | Move points to open water, fewer waypoints/alternatives |
 
 Legacy endpoints return FastAPI's `{"detail": …}` for compatibility.
@@ -114,11 +114,15 @@ Legacy endpoints return FastAPI's `{"detail": …}` for compatibility.
 | Route requests (candidates, reroute, validate, evaluate, legacy /route) per IP | 30 / min | `VOYAGEIQ_ROUTE_RATE_LIMIT_PER_MINUTE` |
 | All API requests per IP (except live/health) | 600 / min | `VOYAGEIQ_API_RATE_LIMIT_PER_MINUTE` |
 | Shared-record writes per IP | 60 / min | `VOYAGEIQ_WRITE_RATE_LIMIT_PER_MINUTE` |
-| Concurrent computations per process | 1 (+ 8 queued, 30 s max wait) | `VOYAGEIQ_ROUTE_QUEUE_MAX`, `VOYAGEIQ_ROUTE_QUEUE_TIMEOUT_S` |
+| Concurrent computations per process | 1 (+ 8 queued, 75 s max wait) | `VOYAGEIQ_ROUTE_QUEUE_MAX`, `VOYAGEIQ_ROUTE_QUEUE_TIMEOUT_S` |
+| Route computations per client in flight or queued | 1 → `429`, scope `route concurrency` | `VOYAGEIQ_ROUTE_CLIENT_CONCURRENCY` |
+| Engine time per client | 120 s per 10 min → `429`, scope `route compute time`, `Retry-After` | `VOYAGEIQ_ROUTE_CLIENT_COMPUTE_SECONDS_PER_10MIN` |
+| Harbour search per arbitrary point | 30 s (then `PORT_NOT_CONNECTABLE`) | `VOYAGEIQ_CONNECTOR_SEARCH_BUDGET_S` |
+| `/routes/validate` total length | 200,000 km (`422 INVALID_GEOMETRY`; also in `/meta` as `max_validate_km`) | — |
 | Compute budget per request | 60 s | `VOYAGEIQ_ROUTE_COMPUTE_BUDGET_S` |
 | Body size | 2 MiB | `VOYAGEIQ_MAX_BODY_BYTES` |
 | Waypoints / alternatives / inline zones / validate points | 10 / 3 / 50 / 20,000 | fixed |
 
-Typical latency on the reference machine: 0.1–9 s for catalogue ports, up to ~30 s for cold arbitrary coastal
-points in complex fjords (see PRODUCTION_TEST_RESULTS.md). Clients should allow ≥ 150 s for route calls
+Typical latency on the reference machine: 0.1–5 s for catalogue ports, 1–13 s measured for a cold arbitrary
+coastal point (capped at 30 s per point and 60 s per request; see PRODUCTION_TEST_RESULTS.md). Clients should allow ≥ 150 s for route calls
 (queueing + budget) — the bundled UI does.

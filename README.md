@@ -39,17 +39,20 @@ place the point further out. Full list in [docs/ARCHITECTURE.md](docs/ARCHITECTU
 
 ## Measured performance
 
-Real dataset, one process, this repository's benchmark (`python -m scripts.benchmark`), first (cold) request:
+Real dataset, one process, this repository's benchmark (`python -m scripts.benchmark`, refinement level 1,
+up to 3 alternatives), first (cold) request:
 
-| Route | Time | Distance |
+| Route | Time | Shortest distance |
 |---|---|---|
-| Port Said → Suez | 0.1 s | 158 km |
-| Rotterdam → Hamburg | 1.5 s | 727 km |
-| Mumbai → Alexandria (Suez) | 1.5 s | 6,978 km |
-| New York → Piraeus | 5.4 s | 9,325 km |
-| Shanghai → Rotterdam | 8.9 s | 22,126 km |
+| Port Said → Suez | 0.2 s | 158 km |
+| Rotterdam → Hamburg | 0.8 s | 530 km |
+| Mumbai → Alexandria (Suez) | 1.4 s | 6,978 km |
+| New York → Piraeus | 2.1 s | 8,848 km |
+| Shanghai → Rotterdam | 4.4 s | 22,126 km |
 
-Startup 4.5 s, ~3.5 GB RSS when ready, ~4.5 GB steady under load. Details in
+Arbitrary coastal points not in the port catalogue need a one-time harbour search: 1–13 s measured
+(Oslo 12 s, Vancouver 4 s), capped at 30 s per point. Startup 4.5 s, ~3.5 GB RSS when ready, peak 4.5 GB
+in the benchmark and 5.2 GB in a 96-request mixed soak (a watchdog resets GEOS indexes above 5 GB). Details in
 [docs/PRODUCTION_TEST_RESULTS.md](docs/PRODUCTION_TEST_RESULTS.md).
 
 ## Quick start (local development)
@@ -67,7 +70,7 @@ VOYAGEIQ_DATA_BASE_URL=https://<your-bucket>/voyageiq/<dataset-version> python -
 # ... or build it from the OSM source (large download; see docs/DATA_PIPELINE.md for time and memory)
 python -m scripts.data_pipeline download-source && python -m scripts.data_pipeline build
 
-uvicorn app.main:app --reload --port 8000        # API on http://localhost:8000 (docs at /docs)
+uvicorn app.main:app --reload --port 8000        # API on http://localhost:8000 (docs at /docs in development)
 cd frontend && npm ci && npm run dev             # UI on http://localhost:5173 (proxies /api)
 ```
 

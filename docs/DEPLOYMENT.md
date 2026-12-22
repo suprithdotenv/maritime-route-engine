@@ -9,7 +9,7 @@ accounts and secrets listed under [What you need to provide](#what-you-need-to-p
 | | Value | Source |
 |---|---|---|
 | API memory when ready | 3.5 GB RSS | benchmark, real dataset |
-| API memory under sustained load | 4.5 GB, flat over 64 routes | soak test |
+| API memory under sustained load | peak 4.5 GB (benchmark), 5.24 GB (96 varied requests incl. cold coastal points) | soak test; index reset above 5 GB |
 | Peak observed | 4.7 GB | benchmark (all scenarios) |
 | Startup to ready | 4.5 s (data already on disk) | container log |
 | First start | + download of 1.2 GB from object storage | |
@@ -96,22 +96,26 @@ Sources: [Hetzner cost-optimised cloud](https://www.hetzner.com/cloud/cost-optim
 ## Updating
 
 - **Code:** tag a release (or run *Release and deploy* manually with "deploy" checked). The API restarts in
-  ~5 s (data stays in the volume); requests during the restart get 502 from nginx — schedule releases
-  accordingly, or run two replicas for zero-downtime.
+  ~5 s (data stays in the volume); during the restart nginx answers 504 (after 5 s) while the old container
+  is stopped and 502 while the new one starts — schedule releases accordingly, or run two replicas for
+  zero-downtime. If the post-deploy smoke test fails, the workflow redeploys the previous images and commit.
 - **Dataset:** publish a new version under a new prefix, change `VOYAGEIQ_DATA_BASE_URL` in `.env`,
   `docker compose … up -d`. The entrypoint downloads and verifies all files before replacing any.
-- **Rollback:** redeploy the previous image tag (`VOYAGEIQ_API_IMAGE=…:<tag>`), or point
+- **Rollback:** automatic when the post-deploy smoke test fails. Manually: redeploy the previous image
+  tag (`VOYAGEIQ_API_IMAGE=…:<tag>`; `:latest` is only moved by `v*` tags), or point
   `VOYAGEIQ_DATA_BASE_URL` back to the previous dataset prefix.
 
 ## Local production-like run
 
 ```bash
-docker compose up --build        # uses ./data/cache read-only; UI http://localhost:8080, API 127.0.0.1:8000
+docker compose up --build        # uses ./data/cache read-only; UI http://localhost:8080 (localhost only)
 ```
 
-The Compose default admin token is a placeholder for local use only; production requires your own
-(`docker-compose.prod.yml` refuses to start without `VOYAGEIQ_ADMIN_TOKEN`, `DOMAIN` and
-`VOYAGEIQ_DATA_BASE_URL`).
+Locally, shared records are read-only (`VOYAGEIQ_WRITE_ACCESS=disabled`) and the UI listens on 127.0.0.1
+only; the API port is not published (use `docker compose exec backend …` to debug). To try operator writes,
+set `VOYAGEIQ_WRITE_ACCESS=token` and a 24+ character `VOYAGEIQ_ADMIN_TOKEN` in `.env`. Production
+(`docker-compose.prod.yml`) defaults to `token` and refuses to start without `DOMAIN` and
+`VOYAGEIQ_DATA_BASE_URL`; the API refuses to start in `token` mode without an admin token.
 
 ## Without Docker
 
