@@ -1,12 +1,12 @@
 # VoyageIQ API (FastAPI + routing engine). The ~1.2 GB dataset is NOT baked into the image: it is mounted at
 # /data or fetched into a persistent volume from VOYAGEIQ_DATA_BASE_URL at startup (see docs/DATA_PIPELINE.md).
-FROM python:3.12-slim-bookworm AS build
+FROM python:3.15-slim-bookworm AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /build
 COPY requirements.txt .
 RUN python -m venv /opt/venv && /opt/venv/bin/pip install -r requirements.txt
 
-FROM python:3.12-slim-bookworm AS runtime
+FROM python:3.15-slim-bookworm AS runtime
 LABEL org.opencontainers.image.title="voyageiq-api" \
       org.opencontainers.image.description="VoyageIQ maritime route planning API (decision support, not for navigation)" \
       org.opencontainers.image.source="https://github.com/suprithdotenv/maritime-route-engine"
