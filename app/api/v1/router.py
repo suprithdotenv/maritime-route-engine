@@ -114,28 +114,83 @@ async def liveness():
 
 
 # ---------------------------------------------------------------------- ports
+SIZE_RANK = {"Large": 0, "Medium": 1, "Small": 2, "Very Small": 3}
+PORT_INDEX_FIELDS = ("id", "name", "country", "lon", "lat", "category", "harbor_size", "region")
+
+
 @lru_cache(maxsize=1)
 def _catalogue():
-    return json.loads(PORTS_FILE.read_text())
+    cat = json.loads(PORTS_FILE.read_text())
+    by_id = {}
+    for p in cat["ports"]:
+        by_id[p["id"]] = p
+        p["_search"] = " | ".join(str(x).lower() for x in (
+            p["name"], p["country"], p.get("unlocode") or "", (p.get("unlocode") or "").replace(" ", ""),
+            p.get("alternate_name") or "", *(p.get("also_known_as") or []), p["id"], *(p.get("aliases") or [])))
+    for p in cat["ports"]:
+        for a in p.get("aliases") or []:
+            by_id.setdefault(a, p)
+    cat["_by_id"] = by_id
+    return cat
+
+
+def _public(p: dict) -> dict:
+    return {k: v for k, v in p.items() if not k.startswith("_")}
+
+
+def _rank(p: dict, ql: str):
+    name = p["name"].lower()
+    names = [name] + [n.lower() for n in p.get("also_known_as") or []]
+    if any(n == ql for n in names) or ql in (p.get("aliases") or []) or ql == p["id"]:
+        tier = 0
+    elif any(n.startswith(ql) for n in names):
+        tier = 1
+    elif any(f" {ql}" in f" {n}" for n in names):
+        tier = 2
+    else:
+        tier = 3
+    return tier, SIZE_RANK.get(p.get("harbor_size") or "", 4), name
 
 
 @router.get("/ports", response_model=PortListResponse, tags=["ports"])
-def list_ports(q: Optional[str] = Query(default=None, max_length=100), limit: int = Query(default=50, ge=1, le=500)):
+def list_ports(q: Optional[str] = Query(default=None, max_length=100), limit: int = Query(default=50, ge=1, le=500),
+               category: Optional[str] = Query(default=None, max_length=40),
+               region: Optional[str] = Query(default=None, max_length=60),
+               country: Optional[str] = Query(default=None, max_length=60)):
+    """Search the port catalogue by name, alternative names, country, UN/LOCODE or id; filter by category, ocean
+    region and country. Results are ranked: exact name, name prefix, word match, then larger harbours first."""
     cat = _catalogue()
     ports = cat["ports"]
-    if q:
-        ql = q.lower()
-        ports = [p for p in ports if ql in p["name"].lower() or ql in p["country"].lower()
-                 or ql in p["region"].lower() or ql in p["id"]]
-    return {**{k: cat[k] for k in ("catalogue_version", "provenance")}, "ports": ports[:limit]}
+    if category:
+        ports = [p for p in ports if p.get("category") == category]
+    if region:
+        rl = region.lower()
+        ports = [p for p in ports if p["region"].lower() == rl]
+    if country:
+        cl = country.lower()
+        ports = [p for p in ports if p["country"].lower() == cl or (p.get("country_code") or "").lower() == cl]
+    if q and q.strip():
+        ql = q.strip().lower()
+        ports = sorted((p for p in ports if ql in p["_search"]), key=lambda p: _rank(p, ql))
+    return {**{k: cat[k] for k in ("catalogue_version", "provenance")}, "total": len(ports),
+            "ports": [_public(p) for p in ports[:limit]]}
+
+
+@router.get("/ports/index", tags=["ports"])
+def port_index(response: Response):
+    """Every catalogue port in a compact form for map display: `fields` names the columns of each `rows` entry."""
+    cat = _catalogue()
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return {"catalogue_version": cat["catalogue_version"], "fields": list(PORT_INDEX_FIELDS),
+            "rows": [[p.get(f) for f in PORT_INDEX_FIELDS] for p in cat["ports"]]}
 
 
 @router.get("/ports/{port_id}", response_model=PortOut, tags=["ports"])
 def get_port(port_id: str):
-    for p in _catalogue()["ports"]:
-        if p["id"] == port_id:
-            return p
-    raise ApiError(404, "NOT_FOUND", f"Port '{port_id}' not found in the catalogue.")
+    p = _catalogue()["_by_id"].get(port_id)
+    if p is None:
+        raise ApiError(404, "NOT_FOUND", f"Port '{port_id}' not found in the catalogue.")
+    return _public(p)
 
 
 # --------------------------------------------------------------------- routes

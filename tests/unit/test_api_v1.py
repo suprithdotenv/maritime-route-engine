@@ -36,8 +36,49 @@ def test_health_ready_and_request_id(client):
 def test_ports_catalogue(client):
     r = client.get("/api/v1/ports", params={"q": "singapore"})
     assert r.status_code == 200
-    assert r.json()["ports"][0]["id"] == "singapore" and "provenance" in r.json()
+    assert r.json()["ports"][0]["id"] == "singapore-keppel" and "provenance" in r.json()
     assert client.get("/api/v1/ports/nope").json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_port_catalogue_is_the_world_port_index(client):
+    r = client.get("/api/v1/ports", params={"limit": 1}).json()
+    assert r["total"] > 3500 and "World Port Index" in r["provenance"]
+
+
+def test_old_seed_ids_still_resolve(client):
+    for old in ("singapore", "rotterdam", "mumbai-jnpt", "panama-balboa-pacific"):
+        r = client.get(f"/api/v1/ports/{old}")
+        assert r.status_code == 200, old
+        assert old in r.json()["aliases"]
+
+
+def test_mumbai_port_and_jnpa_are_separate_ports(client):
+    mumbai = client.get("/api/v1/ports", params={"q": "Mumbai Port"}).json()["ports"][0]
+    jnpa = client.get("/api/v1/ports", params={"q": "JNPA"}).json()["ports"][0]
+    assert mumbai["name"] == "Mumbai Port" and jnpa["name"].startswith("Jawaharlal Nehru Port")
+    assert mumbai["id"] != jnpa["id"]
+    # Positions checked on satellite imagery: Mumbai's enclosed docks, JNPA's container terminals (~11 km apart).
+    assert abs(mumbai["lat"] - 18.948) < 0.005 and abs(mumbai["lon"] - 72.845) < 0.005
+    assert abs(jnpa["lat"] - 18.95) < 0.005 and abs(jnpa["lon"] - 72.95) < 0.005
+    assert mumbai.get("image") is None  # the Wikidata image is the Port Trust emblem, not the port
+
+
+def test_indian_major_ports_are_searchable_by_official_names(client):
+    for q in ("Chennai Port", "Visakhapatnam Port", "Cochin Port", "Paradip Port", "Deendayal Port",
+              "New Mangalore Port", "V.O. Chidambaranar", "Tuticorin", "Kandla", "Nhava Sheva"):
+        ports = client.get("/api/v1/ports", params={"q": q, "limit": 3}).json()["ports"]
+        assert ports and ports[0]["country"] == "India", q
+
+
+def test_port_filters_and_index(client):
+    naval = client.get("/api/v1/ports", params={"category": "naval", "limit": 500}).json()
+    assert naval["total"] > 0 and all(p["category"] == "naval" for p in naval["ports"])
+    india = client.get("/api/v1/ports", params={"country": "IN", "limit": 500}).json()
+    assert india["total"] > 40 and all(p["country"] == "India" for p in india["ports"])
+    assert client.get("/api/v1/ports", params={"category": "nope"}).json()["total"] == 0
+    idx = client.get("/api/v1/ports/index").json()
+    assert idx["fields"][:5] == ["id", "name", "country", "lon", "lat"]
+    assert len(idx["rows"]) == client.get("/api/v1/ports", params={"limit": 1}).json()["total"]
 
 
 def test_candidates_persisted_and_retrievable(client):

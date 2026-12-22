@@ -151,6 +151,8 @@ def cmd_build(args) -> int:
     if not args.skip_connectors:
         from app.routing.engine import RouteEngine
         ports = json.loads((Path(__file__).resolve().parent.parent / "app" / "data" / "ports.json").read_text())["ports"]
+        # Large and medium harbours only: precomputing all ~3,800 WPI ports would take many hours.
+        ports = [p for p in ports if p.get("harbor_size") in ("Large", "Medium") or p.get("aliases")]
         eng = RouteEngine(spatial=si, graph=graph, budget_s=0)
         log(f"Precomputing harbour connectors for {len(ports)} catalogue ports (can take ~10-30 min)...")
         st = eng.warm_connectors([(p["lon"], p["lat"]) for p in ports])

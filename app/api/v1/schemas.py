@@ -214,6 +214,9 @@ class ValidationResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------- ports
+PortCategory = Literal["container", "cargo", "energy-terminal", "naval", "fishing", "ferry", "river-port", "seaport"]
+
+
 class PortOut(BaseModel):
     id: str
     name: str
@@ -222,11 +225,28 @@ class PortOut(BaseModel):
     lat: float
     region: str
     notes: Optional[str] = None
+    country_code: Optional[str] = None
+    sea: Optional[str] = None
+    category: Optional[PortCategory] = None
+    harbor_size: Optional[str] = None
+    harbor_type: Optional[str] = None
+    unlocode: Optional[str] = None
+    wpi_number: Optional[int] = None
+    alternate_name: Optional[str] = None
+    also_known_as: Optional[List[str]] = None
+    wikidata: Optional[str] = Field(default=None, description="Wikidata item of this port, when matched")
+    website: Optional[str] = None
+    image: Optional[str] = Field(default=None, description="Wikimedia Commons file name linked to the port entity")
+    image_reviewed: Optional[bool] = Field(default=None, description="The image was checked by hand to show this port")
+    commons_category: Optional[str] = None
+    position_source: Optional[str] = None
+    aliases: Optional[List[str]] = Field(default=None, description="Earlier ids that still resolve to this port")
 
 
 class PortListResponse(BaseModel):
     catalogue_version: str
     provenance: str
+    total: Optional[int] = Field(default=None, description="Matches before the limit was applied")
     ports: List[PortOut]
 
 

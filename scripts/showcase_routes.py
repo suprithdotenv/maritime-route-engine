@@ -53,7 +53,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", default="http://localhost:8080")
     api = ap.parse_args().api.rstrip("/")
-    ports = {p["id"]: p for p in json.load(urllib.request.urlopen(f"{api}/api/v1/ports"))["ports"]}
+    ports = {i: json.load(urllib.request.urlopen(f"{api}/api/v1/ports/{i}")) for pair in PAIRS for i in pair}
     routes = []
     for o, d in PAIRS:
         body = {"origin": {"lon": ports[o]["lon"], "lat": ports[o]["lat"]},
