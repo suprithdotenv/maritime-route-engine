@@ -91,10 +91,15 @@ class SpatialIndex:
         mask = np.zeros(len(lons), dtype=bool)
         if len(lons) == 0:
             return mask
-        pts = shapely.points(lons, lats)
-        pairs = self.tree.query(pts, predicate="intersects")
+        # Bounding-box candidates from the tree, then an exact point-in-polygon test per candidate pair with
+        # intersects_xy, which uses the prepared polygons (point-on-boundary counts as water, as before).
+        # STRtree.query(predicate="intersects") gave the same answer without using the prepared geometry:
+        # ~20 us per point against complex coastlines, which dominated cold harbour connections.
+        pairs = self.tree.query(shapely.points(lons, lats))
         if pairs.size:
-            mask[np.unique(pairs[0])] = True
+            pi, gi = pairs
+            hit = shapely.intersects_xy(self.geometries[gi], lons[pi], lats[pi])
+            mask[pi[hit]] = True
         return mask
 
     def is_point_in_water(self, lon: float, lat: float) -> bool:
@@ -150,6 +155,11 @@ class SpatialIndex:
         geoms = self.geometries[cands]
         if shapely.covers(geoms, line).any():
             return True
+        # Seam case (the line spans several split tiles): only polygons touching the line can contribute to
+        # covering it, so union just those (bounding-box candidates can be many large tiles).
+        geoms = geoms[shapely.intersects(geoms, line)]
+        if len(geoms) < 2:
+            return False
         merged = shapely.union_all(geoms)
         return bool(merged.covers(line))
 

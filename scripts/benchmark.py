@@ -64,6 +64,7 @@ def main() -> int:
     ap.add_argument("--alternatives", type=int, default=3)
     ap.add_argument("--only", default=None, help="substring filter on scenario names")
     ap.add_argument("--json", default=None, help="write results to this file")
+    ap.add_argument("--no-connectors", action="store_true", help="do not load precomputed port connectors")
     ap.add_argument("--budget", type=float, default=None,
                     help="override the compute budget in seconds (0 = unlimited)")
     args = ap.parse_args()
@@ -93,6 +94,10 @@ def main() -> int:
     t = time.perf_counter()
     global_graph.load_or_build()
     out["startup"]["load_graph_s"] = round(time.perf_counter() - t, 2)
+    from app.core.config import settings
+    if settings.port_connectors_path.exists() and not args.no_connectors:   # as the server does at startup
+        n = route_engine.import_connectors(json.loads(settings.port_connectors_path.read_text()))
+        out["startup"]["port_connectors"] = n
     out["startup"]["total_s"] = round(time.perf_counter() - t_all, 2)
     out["startup"]["rss_ready_mb"] = round(rss_mb())
     out["startup"]["rss_baseline_mb"] = round(base)
