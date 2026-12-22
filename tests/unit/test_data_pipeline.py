@@ -70,3 +70,19 @@ def test_fetch_rejects_unexpected_file_names_and_http(served, local_cache):
     with pytest.raises(SystemExit) as e:
         data_pipeline.main(["fetch", "--base-url", url])
     assert "non-HTTPS" in str(e.value)
+
+
+def test_failed_update_leaves_installed_version_untouched(served, local_cache):
+    remote, url, _ = served
+    assert data_pipeline.main(["fetch", "--base-url", url, "--allow-http"]) == 0
+    installed = {p.name: p.read_bytes() for p in local_cache.iterdir()}
+    # Publish v2: the parquet changes (downloads fine), the graph's bytes do not match the v2 manifest.
+    (remote / "water_polygons.parquet").write_bytes(b"Q" * 6000)
+    (remote / "global_graph.pickle").write_bytes(b"N" * 301)
+    v2 = artifacts.build_manifest(remote, "test-v2", {"url": "local"})
+    (remote / artifacts.MANIFEST_NAME).write_text(json.dumps(v2))
+    (remote / "global_graph.pickle").write_bytes(b"C" * 301)          # corrupted in transit/storage
+    with pytest.raises(SystemExit):
+        data_pipeline.main(["fetch", "--base-url", url, "--allow-http"])
+    assert {p.name: p.read_bytes() for p in local_cache.iterdir()} == installed
+    assert data_pipeline.main(["verify"]) == 0

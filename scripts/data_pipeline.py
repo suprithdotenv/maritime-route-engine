@@ -203,15 +203,29 @@ def cmd_fetch(args) -> int:
     if unknown:                                      # never write arbitrary names from a remote document
         staged.unlink(missing_ok=True)
         raise SystemExit(f"Remote manifest lists unexpected files: {sorted(unknown)}")
-    for name, entry in remote["files"].items():
-        dest = cache / name
-        if dest.exists() and dest.stat().st_size == entry["size"] and not args.force:
-            if args.quick or artifacts.sha256_file(dest) == entry["sha256"]:
-                log(f"  {name}: up to date")
-                continue
-        log(f"  {name}: downloading {entry['size'] / 1e6:,.1f} MB")
-        _download(f"{base}/{name}", dest, expected_sha256=entry["sha256"], expected_size=entry["size"],
-                  timeout=args.timeout)
+    # Download and verify everything into "<name>.staged" first; only when every file has verified are they
+    # moved into place (then the manifest, last). A failed or interrupted fetch leaves the installed
+    # dataset exactly as it was, never a mix of two versions.
+    pending = []
+    try:
+        for name, entry in remote["files"].items():
+            dest = cache / name
+            if dest.exists() and dest.stat().st_size == entry["size"] and not args.force:
+                if args.quick or artifacts.sha256_file(dest) == entry["sha256"]:
+                    log(f"  {name}: up to date")
+                    continue
+            log(f"  {name}: downloading {entry['size'] / 1e6:,.1f} MB")
+            tmp = cache / (name + ".staged")
+            _download(f"{base}/{name}", tmp, expected_sha256=entry["sha256"], expected_size=entry["size"],
+                      timeout=args.timeout)
+            pending.append((tmp, dest))
+    except BaseException:
+        for tmp, _ in pending:
+            tmp.unlink(missing_ok=True)
+        staged.unlink(missing_ok=True)
+        raise
+    for tmp, dest in pending:
+        os.replace(tmp, dest)
     os.replace(staged, settings.artifact_manifest_path)
     log(f"Installed dataset_version={remote['dataset_version']} into {cache}")
     return 0
