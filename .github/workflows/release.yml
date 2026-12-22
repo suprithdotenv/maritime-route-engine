@@ -29,32 +29,32 @@ jobs:
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - id: meta
         run: echo "tag=${GITHUB_REF_NAME//\//-}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push API image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6
         with:
           context: .
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/voyageiq-api:${{ steps.meta.outputs.tag }}
-            ghcr.io/${{ github.repository_owner }}/voyageiq-api:latest
+            ${{ startsWith(github.ref, 'refs/tags/v') && format('ghcr.io/{0}/voyageiq-api:latest', github.repository_owner) || '' }}
           cache-from: type=gha,scope=api
       - name: Push web image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6
         with:
           context: frontend
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/voyageiq-web:${{ steps.meta.outputs.tag }}
-            ghcr.io/${{ github.repository_owner }}/voyageiq-web:latest
+            ${{ startsWith(github.ref, 'refs/tags/v') && format('ghcr.io/{0}/voyageiq-web:latest', github.repository_owner) || '' }}
           cache-from: type=gha,scope=web
 
   deploy:
@@ -79,6 +79,7 @@ jobs:
             if [ -z "${!v}" ]; then echo "::error::Missing deployment secret/variable: $v (see docs/DEPLOYMENT.md)"; exit 1; fi
           done
       - name: Deploy over SSH
+        id: deploy
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           SSH_USER: ${{ secrets.DEPLOY_USER }}
@@ -90,8 +91,13 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
           printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/id_deploy "${SSH_USER:-deploy}@$HOST" \
-            "cd /opt/voyageiq && export VOYAGEIQ_API_IMAGE=ghcr.io/$OWNER/voyageiq-api:$TAG VOYAGEIQ_WEB_IMAGE=ghcr.io/$OWNER/voyageiq-web:$TAG && \
+          remote() { ssh -i ~/.ssh/id_deploy "${SSH_USER:-deploy}@$HOST" "$@"; }
+          # Remember what is running now, for the rollback step.
+          prev=$(remote "docker inspect --format '{{.Config.Image}}' voyageiq-backend-1 voyageiq-frontend-1 2>/dev/null || true")
+          echo "prev_api=$(echo "$prev" | sed -n 1p)" >> "$GITHUB_OUTPUT"
+          echo "prev_web=$(echo "$prev" | sed -n 2p)" >> "$GITHUB_OUTPUT"
+          echo "prev_sha=$(remote 'cd /opt/voyageiq && git rev-parse HEAD')" >> "$GITHUB_OUTPUT"
+          remote "cd /opt/voyageiq && export VOYAGEIQ_API_IMAGE=ghcr.io/$OWNER/voyageiq-api:$TAG VOYAGEIQ_WEB_IMAGE=ghcr.io/$OWNER/voyageiq-web:$TAG && \
              git fetch --quiet origin && git checkout --quiet $GITHUB_SHA && \
              docker compose -f docker-compose.yml -f docker-compose.prod.yml pull && \
              docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans"
@@ -106,3 +112,17 @@ jobs:
           curl -fsS -X POST "https://$DOMAIN/api/v1/routes/candidates" -H 'Content-Type: application/json' \
             -d '{"origin":{"lon":32.31,"lat":31.26},"destination":{"lon":32.55,"lat":29.92},"max_alternatives":1,"persist":false}' \
             | grep -q '"status":"ok"'
+      - name: Roll back to the previous release
+        if: failure() && steps.deploy.outcome == 'success' && steps.deploy.outputs.prev_api != ''
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          SSH_USER: ${{ secrets.DEPLOY_USER }}
+          PREV_API: ${{ steps.deploy.outputs.prev_api }}
+          PREV_WEB: ${{ steps.deploy.outputs.prev_web }}
+          PREV_SHA: ${{ steps.deploy.outputs.prev_sha }}
+        run: |
+          ssh -i ~/.ssh/id_deploy "${SSH_USER:-deploy}@$HOST" \
+            "cd /opt/voyageiq && git checkout --quiet $PREV_SHA && \
+             export VOYAGEIQ_API_IMAGE=$PREV_API VOYAGEIQ_WEB_IMAGE=$PREV_WEB && \
+             docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans"
+          echo "::error::Deployment failed its smoke test and was rolled back to $PREV_API"

@@ -41,18 +41,24 @@ def log(msg: str) -> None:
 
 
 def _download(url: str, dest: Path, expected_sha256: Optional[str] = None, expected_size: Optional[int] = None,
-              timeout: float = 60.0) -> None:
-    """Stream `url` to `dest` atomically; verify size/sha256 when given."""
+              timeout: float = 60.0, require_https: bool = True) -> None:
+    """Stream `url` to `dest` atomically; verify size/sha256 when given. With `require_https`, every request
+    including redirect targets must be HTTPS (a redirect to plain HTTP is refused before it is sent)."""
     import hashlib
 
     import httpx
+
+    def _https_only(request):
+        if require_https and request.url.scheme != "https":
+            raise SystemExit(f"Refusing a non-HTTPS request (redirect?) to {request.url}")
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
     h = hashlib.sha256()
     size = 0
     t0 = time.time()
-    with httpx.stream("GET", url, timeout=timeout, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as r:
+    with httpx.Client(timeout=timeout, follow_redirects=True, headers={"User-Agent": USER_AGENT},
+                      event_hooks={"request": [_https_only]}) as client, client.stream("GET", url) as r:
         if r.status_code != 200:
             raise SystemExit(f"Download failed: HTTP {r.status_code} for {url}")
         total = int(r.headers.get("content-length", 0)) or expected_size or 0
@@ -193,7 +199,14 @@ def cmd_fetch(args) -> int:
     cache.mkdir(parents=True, exist_ok=True)
     log(f"Fetching manifest from {base}/{artifacts.MANIFEST_NAME}")
     staged = cache / (artifacts.MANIFEST_NAME + ".remote")
-    _download(f"{base}/{artifacts.MANIFEST_NAME}", staged)
+    https = not args.allow_http
+    _download(f"{base}/{artifacts.MANIFEST_NAME}", staged, timeout=args.timeout, require_https=https)
+    pin = (args.manifest_sha256 or os.environ.get("VOYAGEIQ_DATA_MANIFEST_SHA256", "")).strip().lower()
+    if pin and artifacts.sha256_file(staged) != pin:
+        # The manifest carries the checksums every other file is verified against (including the graph pickle,
+        # which is unpickled): pinning its hash makes a tampered bucket detectable.
+        staged.unlink(missing_ok=True)
+        raise SystemExit("Remote manifest does not match VOYAGEIQ_DATA_MANIFEST_SHA256; nothing was installed.")
     try:
         remote = artifacts.load_manifest(staged)
     except artifacts.ArtifactError as e:
@@ -214,19 +227,23 @@ def cmd_fetch(args) -> int:
                 if args.quick or artifacts.sha256_file(dest) == entry["sha256"]:
                     log(f"  {name}: up to date")
                     continue
-            log(f"  {name}: downloading {entry['size'] / 1e6:,.1f} MB")
             tmp = cache / (name + ".staged")
-            _download(f"{base}/{name}", tmp, expected_sha256=entry["sha256"], expected_size=entry["size"],
-                      timeout=args.timeout)
+            if tmp.exists() and tmp.stat().st_size == entry["size"] and artifacts.sha256_file(tmp) == entry["sha256"]:
+                log(f"  {name}: reusing verified download from an earlier attempt")
+            else:
+                log(f"  {name}: downloading {entry['size'] / 1e6:,.1f} MB")
+                _download(f"{base}/{name}", tmp, expected_sha256=entry["sha256"], expected_size=entry["size"],
+                          timeout=args.timeout, require_https=https)
             pending.append((tmp, dest))
     except BaseException:
-        for tmp, _ in pending:
-            tmp.unlink(missing_ok=True)
+        # Nothing is installed. Fully verified staged files are kept, so a retry does not download them again.
         staged.unlink(missing_ok=True)
         raise
     for tmp, dest in pending:
         os.replace(tmp, dest)
     os.replace(staged, settings.artifact_manifest_path)
+    for leftover in cache.glob("*.staged"):          # from an older, abandoned version
+        leftover.unlink(missing_ok=True)
     log(f"Installed dataset_version={remote['dataset_version']} into {cache}")
     return 0
 
@@ -270,6 +287,8 @@ def main(argv=None) -> int:
     p.add_argument("--force", action="store_true")
     p.add_argument("--quick", action="store_true", help="trust files whose size already matches")
     p.add_argument("--allow-http", action="store_true")
+    p.add_argument("--manifest-sha256", default="", help="expected SHA-256 of the remote manifest "
+                   "(default: $VOYAGEIQ_DATA_MANIFEST_SHA256; unset = not pinned)")
     p.add_argument("--timeout", type=float, default=60.0)
     p.set_defaults(fn=cmd_fetch)
     p = sub.add_parser("status", help="report which artifacts are present")

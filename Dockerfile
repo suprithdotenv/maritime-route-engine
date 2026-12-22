@@ -21,13 +21,17 @@ ENV PATH=/opt/venv/bin:$PATH \
     VOYAGEIQ_STATE_DIR=/state \
     VOYAGEIQ_SERVE_FRONTEND=false \
     PORT=8000 \
-    FORWARDED_ALLOW_IPS=127.0.0.1
+    FORWARDED_ALLOW_IPS=127.0.0.1 \
+    MALLOC_ARENA_MAX=2
 WORKDIR /app
-COPY --chown=voyageiq:voyageiq app ./app
-COPY --chown=voyageiq:voyageiq alembic ./alembic
-COPY --chown=voyageiq:voyageiq alembic.ini ./
-COPY --chown=voyageiq:voyageiq scripts/__init__.py scripts/data_pipeline.py scripts/benchmark.py ./scripts/
-COPY --chown=voyageiq:voyageiq docker/entrypoint.sh /usr/local/bin/voyageiq-entrypoint
+# Code is owned by root and read-only for the runtime user: a compromised process cannot modify the app.
+# Only /data (artifacts) and /state (SQLite) are writable.
+COPY app ./app
+COPY alembic ./alembic
+COPY alembic.ini ./
+COPY scripts/__init__.py scripts/data_pipeline.py scripts/benchmark.py ./scripts/
+COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/voyageiq-entrypoint
+RUN chmod -R a-w,a+rX /app
 USER voyageiq
 EXPOSE 8000
 VOLUME ["/data", "/state"]
