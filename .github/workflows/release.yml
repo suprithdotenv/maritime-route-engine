@@ -1,0 +1,108 @@
+name: Release and deploy
+
+# Publishes images to GHCR and deploys them to the production VM. Runs only for version tags or a manual
+# dispatch, only after the full CI suite passes, and the deploy job waits for approval on the protected
+# "production" environment (configure required reviewers in the repository settings).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy to production after publishing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: echo "tag=${GITHUB_REF_NAME//\//-}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/voyageiq-api:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/voyageiq-api:latest
+          cache-from: type=gha,scope=api
+      - name: Push web image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/voyageiq-web:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/voyageiq-web:latest
+          cache-from: type=gha,scope=web
+
+  deploy:
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.deploy
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://${{ vars.DOMAIN }}
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Check deployment configuration
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DOMAIN: ${{ vars.DOMAIN }}
+        run: |
+          for v in HOST KEY KNOWN DOMAIN; do
+            if [ -z "${!v}" ]; then echo "::error::Missing deployment secret/variable: $v (see docs/DEPLOYMENT.md)"; exit 1; fi
+          done
+      - name: Deploy over SSH
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          SSH_USER: ${{ secrets.DEPLOY_USER }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          TAG: ${{ needs.publish.outputs.tag }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_deploy "${SSH_USER:-deploy}@$HOST" \
+            "cd /opt/voyageiq && export VOYAGEIQ_API_IMAGE=ghcr.io/$OWNER/voyageiq-api:$TAG VOYAGEIQ_WEB_IMAGE=ghcr.io/$OWNER/voyageiq-web:$TAG && \
+             git fetch --quiet origin && git checkout --quiet $GITHUB_SHA && \
+             docker compose -f docker-compose.yml -f docker-compose.prod.yml pull && \
+             docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans"
+      - name: Smoke test (readiness and one real route)
+        env:
+          DOMAIN: ${{ vars.DOMAIN }}
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS "https://$DOMAIN/api/v1/health" | grep -q '"ready"'; then break; fi; sleep 10
+          done
+          curl -fsS "https://$DOMAIN/api/v1/health"
+          curl -fsS -X POST "https://$DOMAIN/api/v1/routes/candidates" -H 'Content-Type: application/json' \
+            -d '{"origin":{"lon":32.31,"lat":31.26},"destination":{"lon":32.55,"lat":29.92},"max_alternatives":1,"persist":false}' \
+            | grep -q '"status":"ok"'
