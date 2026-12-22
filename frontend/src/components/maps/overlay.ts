@@ -12,6 +12,14 @@ export const EMPTY: FC = { type: 'FeatureCollection', features: [] };
 export const prefersReducedMotion = () =>
   typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+const styleReady = (map: MapInstance) => {
+  try {
+    return !!map.getStyle()?.layers?.length;
+  } catch {
+    return false;
+  }
+};
+
 /** True once the map's style has loaded (overlays can be added). */
 export function useStyleReady(map: MapInstance | null): boolean {
   const [ready, setReady] = useState(false);
@@ -20,14 +28,22 @@ export function useStyleReady(map: MapInstance | null): boolean {
       setReady(false);
       return;
     }
-    if (map.isStyleLoaded()) {
+    // isStyleLoaded() is also false while tiles load (e.g. during a camera flight) and 'load' fires only once per map,
+    // so an overlay mounted mid-flight would wait forever: test for the style's layers instead.
+    if (styleReady(map)) {
       setReady(true);
       return;
     }
-    const on = () => setReady(true);
-    map.once('load', on);
+    const on = () => {
+      if (styleReady(map)) setReady(true);
+    };
+    map.on('style.load', on);
+    map.on('load', on);
+    map.on('idle', on);
     return () => {
+      map.off('style.load', on);
       map.off('load', on);
+      map.off('idle', on);
     };
   }, [map]);
   return ready;

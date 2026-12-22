@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronUp, Info, Route as RouteIcon, ShieldBan, Ship, X } from 'lucide-react';
+import { Anchor, Box, ChevronUp, Info, Route as RouteIcon, ShieldBan, Ship, X } from 'lucide-react';
 import type {
   Candidate, CandidateSetResponse, ConstraintSelection, Endpoint, EvaluateResponse, LonLat, MapMode, Port, Position, ZoneDraft, ZoneOut,
 } from './types';
-import { type ApiError, evaluateRoutes, getCandidates, reroute, toApiError, validateRoute } from './services/api';
+import { type ApiError, type PortIndexEntry, evaluateRoutes, getCandidates, getPort, reroute, toApiError, validateRoute } from './services/api';
 import { useHealth } from './hooks/useHealth';
 import { useCatalogue } from './hooks/useCatalogue';
 import { useZones } from './hooks/useZones';
@@ -11,12 +11,14 @@ import { useVessels } from './hooks/useVessels';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { MainMap, type ProjectionId } from './components/maps/MainMap';
 import { MapControls } from './components/maps/MapControls';
-import type { BasemapId } from './components/maps/style';
+import { setPortScene3D, type BasemapId } from './components/maps/style';
 import { fitTo, type MapInstance, type Padding } from './components/maps/overlay';
 import {
   DraftLayer, EndpointsLayer, PORT_HIT, PortsLayer, PositionLayer, ROUTE_HIT, RoutesLayer, SnapLayer, ZonesLayer,
 } from './components/maps/layers';
-import { PlaceCard } from './components/panels/PlaceCard';
+import { PortCard } from './components/ports/PortCard';
+import { PortMedia, type MediaTab } from './components/ports/PortMedia';
+import { NO_FILTER, PortExplorer, applyPortFilter, type PortFilter } from './components/ports/PortExplorer';
 import { DirectionsForm, type RouteOptions } from './components/panels/directions/DirectionsForm';
 import { RouteList } from './components/panels/directions/RouteList';
 import { RouteSummary } from './components/panels/directions/RouteSummary';
@@ -26,7 +28,6 @@ import { ZonesPanel } from './components/panels/ZonesPanel';
 import { VesselsPanel } from './components/panels/VesselsPanel';
 import { AboutPanel } from './components/panels/AboutPanel';
 import { NavigationMode } from './components/navigation/NavigationMode';
-import { PortView } from './components/portview/PortView';
 import { HealthPill } from './components/common/HealthPill';
 import { NoticePill } from './components/common/NoticePill';
 import { Logo } from './components/common/Logo';
@@ -35,7 +36,7 @@ import { useToasts } from './hooks/useToasts';
 import { localInputToIso } from './lib/format';
 import { pointAlongRoute } from './lib/geo';
 
-type View = 'directions' | 'place' | 'zones' | 'vessels' | 'about';
+type View = 'directions' | 'ports' | 'place' | 'zones' | 'vessels' | 'about';
 
 interface ResultState {
   res: CandidateSetResponse;
@@ -63,7 +64,7 @@ const nextHourLocal = () => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
 };
 
-const portEndpoint = (p: Port): Endpoint => ({ lon: p.lon, lat: p.lat, label: p.name, portId: p.id });
+const portEndpoint = (p: Pick<Port, 'id' | 'name' | 'lon' | 'lat'>): Endpoint => ({ lon: p.lon, lat: p.lat, label: p.name, portId: p.id });
 
 /** All positions of a GeoJSON geometry (for fitting zones). */
 function geometryPositions(g: unknown): Position[] {
@@ -94,7 +95,10 @@ export function App() {
   const [view, setView] = useState<View>('directions');
   const [sheetOpen, setSheetOpen] = useState(true);
   const [selectedPort, setSelectedPort] = useState<Port | null>(null);
-  const [portView, setPortView] = useState<Port | null>(null);
+  const [media, setMedia] = useState<{ port: Port; tab: MediaTab } | null>(null);
+  const [portFilter, setPortFilter] = useState<PortFilter>(NO_FILTER);
+  const [in3D, setIn3D] = useState<{ prevBasemap: BasemapId } | null>(null);
+  const portReq = useRef(0);
   const [mode, setMode] = useState<MapMode>({ kind: 'none' });
   const [draft, setDraft] = useState<ZoneDraft | null>(null);
 
@@ -302,21 +306,63 @@ export function App() {
     }
   };
 
-  const openPlace = (p: Port) => {
-    setSelectedPort(p);
-    setView('place');
-    setSheetOpen(true);
-    map?.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 6), duration: 1200, essential: true });
+  const portIndex = catalogue?.ports;
+  const indexById = useMemo(() => new Map((portIndex ?? []).map((p) => [p.id, p])), [portIndex]);
+  const mapPorts = useMemo(() => applyPortFilter(portIndex ?? [], portFilter), [portIndex, portFilter]);
+
+  /** Smooth global-to-port camera move (flyTo arcs out and back in), beside the side panel. */
+  const flyToPort = (p: { lon: number; lat: number }, zoom = 12.5) => {
+    map?.flyTo({ center: [p.lon, p.lat], zoom, pitch: 0, bearing: 0, speed: 0.9, curve: 1.6, padding: padding(false), essential: true });
   };
 
-  const onPortClick = (p: Port) => {
+  const openPort = async (id: string) => {
+    const req = ++portReq.current;
+    const hint = indexById.get(id);
+    if (hint) flyToPort(hint);
+    try {
+      const p = await getPort(id);
+      if (req !== portReq.current) return;
+      setSelectedPort(p);
+      setView('place');
+      setSheetOpen(true);
+      if (!hint) flyToPort(p);
+    } catch (e) {
+      toast('warn', `Port details could not be loaded: ${toApiError(e).message}`, 6000);
+    }
+  };
+
+  const zoomToPorts = (ports: PortIndexEntry[]) => {
+    if (!map || !ports.length) return;
+    fitTo(map, [ports.map((p) => [p.lon, p.lat] as Position)], padding(false), 7);
+  };
+
+  const exit3D = () => {
+    if (!map || !in3D) return;
+    setPortScene3D(map, false);
+    map.easeTo({ pitch: 0, bearing: 0, duration: 900 });
+    setBasemap(in3D.prevBasemap);
+    setIn3D(null);
+  };
+  const explore3D = (p: Port) => {
+    if (!map) return;
+    if (in3D) return exit3D();
+    setIn3D({ prevBasemap: basemap });
+    setBasemap('imagery');
+    setMedia(null);
+    setPortScene3D(map, true);
+    map.flyTo({ center: [p.lon, p.lat], zoom: 15.4, pitch: 60, bearing: -25, speed: 0.8, curve: 1.6, padding: padding(false), essential: true });
+  };
+
+  const onPortClick = (id: string) => {
+    const p = indexById.get(id);
+    if (!p) return;
     if (mode.kind === 'pick') {
       assignPick(mode.target, portEndpoint(p));
       setMode({ kind: 'none' });
       return;
     }
     if (mode.kind !== 'none') return handleMapClick({ lon: p.lon, lat: p.lat });
-    openPlace(p);
+    openPort(id);
   };
 
   const finishPolygon = () => {
@@ -450,16 +496,29 @@ export function App() {
     switch (view) {
       case 'place':
         return selectedPort ? (
-          <PlaceCard
+          <PortCard
             port={selectedPort}
-            provenance={catalogue?.provenance ?? null}
-            catalogueVersion={catalogue?.version ?? null}
-            onClose={() => { setSelectedPort(null); setView('directions'); }}
-            onDirectionsTo={() => openDirections({ destination: portEndpoint(selectedPort) })}
-            onDirectionsFrom={() => openDirections({ origin: portEndpoint(selectedPort) })}
-            onPortView={() => setPortView(selectedPort)}
+            in3D={!!in3D}
+            onClose={() => { setSelectedPort(null); setView('ports'); }}
+            onUseDestination={() => openDirections({ destination: portEndpoint(selectedPort) })}
+            onUseOrigin={() => openDirections({ origin: portEndpoint(selectedPort) })}
+            onShowOnMap={() => { if (in3D) exit3D(); flyToPort(selectedPort, 13); }}
+            onExplore3D={() => explore3D(selectedPort)}
+            onStreetLevel={() => setMedia({ port: selectedPort, tab: 'street' })}
+            onPhotos={() => setMedia({ port: selectedPort, tab: 'photos' })}
           />
         ) : null;
+      case 'ports':
+        return (
+          <PortExplorer
+            index={portIndex ?? []}
+            filter={portFilter}
+            onFilter={setPortFilter}
+            onOpen={openPort}
+            onZoomTo={zoomToPorts}
+            selectedId={selectedPort?.id ?? null}
+          />
+        );
       case 'directions':
         return (
           <>
@@ -543,11 +602,12 @@ export function App() {
 
   const tabs: { id: View; label: string; icon: typeof RouteIcon; badge?: string }[] = [
     { id: 'directions', label: 'Route', icon: RouteIcon },
+    { id: 'ports', label: 'Ports', icon: Anchor },
     { id: 'zones', label: 'Zones', icon: ShieldBan, badge: zones.length ? `${zonesInForce}` : undefined },
     { id: 'vessels', label: 'Vessels', icon: Ship, badge: vesselsApi.vessels.length ? `${vesselsApi.vessels.length}` : undefined },
     { id: 'about', label: 'About', icon: Info },
   ];
-  const activeTab: View = view === 'place' ? 'directions' : view;
+  const activeTab: View = view === 'place' ? 'ports' : view;
   const controlsRight = rightPanel ? RIGHT_W + 24 : 12;
 
   return (
@@ -585,7 +645,7 @@ export function App() {
       )}
       {view === 'directions' && !nav && <SnapLayer map={map} snapping={result?.res.snapping ?? []} />}
       <EndpointsLayer map={map} origin={origin} destination={destination} stops={waypoints} />
-      <PortsLayer map={map} ports={catalogue?.ports ?? []} selectedId={selectedPort?.id ?? null} onClick={onPortClick} />
+      <PortsLayer map={map} ports={mapPorts} selectedId={selectedPort?.id ?? null} onClick={onPortClick} />
       {!nav && <PositionLayer map={map} position={position} />}
 
       {!nav && (
@@ -713,7 +773,21 @@ export function App() {
         />
       )}
 
-      {portView && <PortView port={portView} provenance={catalogue?.provenance ?? null} onClose={() => setPortView(null)} />}
+      {in3D && !nav && (
+        <div className="glass pointer-events-auto absolute left-1/2 top-[72px] z-30 flex w-[min(92vw,560px)] -translate-x-1/2 items-start gap-3 rounded-2xl px-4 py-3 text-xs lg:left-[calc(50%+190px)] lg:w-[min(46vw,560px)]">
+          <Box className="mt-0.5 h-4 w-4 shrink-0 text-ocean" />
+          <div className="min-w-0 flex-1 leading-relaxed">
+            <div className="font-semibold text-ink">3D port view</div>
+            <div className="text-muted">
+              Satellite: Esri World Imagery · Buildings: OpenStreetMap footprints, heights estimated where not tagged · Terrain: AWS Terrain Tiles.
+              A geographic model, not photorealistic 3D. Right-drag or Ctrl + drag to tilt and rotate.
+            </div>
+          </div>
+          <button type="button" onClick={exit3D} className="shrink-0 rounded-lg bg-ocean px-3 py-1.5 font-medium text-white hover:bg-accent-strong">Exit 3D</button>
+        </div>
+      )}
+
+      {media && <PortMedia port={media.port} tab={media.tab} onTab={(t) => setMedia({ port: media.port, tab: t })} onClose={() => setMedia(null)} onExplore3D={() => explore3D(media.port)} />}
     </div>
   );
 }

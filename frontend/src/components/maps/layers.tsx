@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { maplibregl } from './maplibre';
-import type { Candidate, Endpoint, LonLat, Port, Position, SnapInfo, ZoneDraft, ZoneOut } from '../../types';
+import type { LayerSpecification, GeoJSONSource } from 'maplibre-gl';
+import type { Candidate, Endpoint, LonLat, Position, SnapInfo, ZoneDraft, ZoneOut } from '../../types';
+import type { PortIndexEntry } from '../../services/api';
+import { CATEGORY_COLOR, categoryLabel } from '../../lib/ports';
 import {
   EMPTY, circleRing, ensureArrowImage, esc, lineFeature, pointFeature, prefersReducedMotion, unwrap, useGeoJson, useHoverPopup, useStyleReady,
   type FC, type MapInstance,
@@ -21,54 +24,101 @@ const C = {
 };
 
 // ------------------------------------------------------------------ ports
-export function PortsLayer({ map, ports, selectedId, onClick }: { map: MapInstance | null; ports: Port[]; selectedId: string | null; onClick: (p: Port) => void }) {
+const CAT_COLOR_EXPR = ['match', ['get', 'category'], ...Object.entries(CATEGORY_COLOR).flat(), '#7F93A0'] as unknown as maplibregl.ExpressionSpecification;
+const SIZE_RANK_EXPR = ['match', ['get', 'size'], 'Large', 0, 'Medium', 1, 'Small', 2, 3] as unknown as maplibregl.ExpressionSpecification;
+
+/**
+ * Every catalogue port, clustered at low zoom (clusters expand on click) and coloured by category when expanded.
+ * Labels appear from zoom 5, larger harbours first, so the map never shows hundreds of overlapping names.
+ */
+export function PortsLayer({ map, ports, selectedId, onClick }: {
+  map: MapInstance | null; ports: PortIndexEntry[]; selectedId: string | null; onClick: (id: string) => void;
+}) {
   const ready = useStyleReady(map);
   const cb = useRef(onClick);
-  const byId = useRef(new Map<string, Port>());
   useEffect(() => {
     cb.current = onClick;
-    byId.current = new Map(ports.map((p) => [p.id, p]));
   });
   const data = useMemo<FC>(() => ({
     type: 'FeatureCollection',
-    features: ports.map((p) => pointFeature([p.lon, p.lat], { id: p.id, name: p.name, country: p.country, selected: p.id === selectedId })),
-  }), [ports, selectedId]);
-  useGeoJson(map, ready, 'ports', data, [
-    {
-      id: 'ports-halo', type: 'circle', source: 'ports',
-      paint: { 'circle-radius': ['case', ['get', 'selected'], 11, 7], 'circle-color': C.port, 'circle-opacity': 0.16, 'circle-blur': 0.4 },
-    },
-    {
-      id: 'ports-dot', type: 'circle', source: 'ports',
-      paint: {
-        'circle-radius': ['case', ['get', 'selected'], 5, 3.5],
-        'circle-color': ['case', ['get', 'selected'], '#173B50', C.port],
-        'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 1.2,
-      },
-    },
-    {
-      id: 'ports-label', type: 'symbol', source: 'ports', minzoom: 3.2,
-      layout: {
-        'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.1],
-        'text-anchor': 'top', 'text-optional': true, 'text-max-width': 9,
-      },
-      paint: { 'text-color': '#173B50', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.4 },
-    },
-    { id: PORT_HIT, type: 'circle', source: 'ports', paint: { 'circle-radius': 12, 'circle-opacity': 0 } },
-  ]);
-  useHoverPopup(map, ready, [PORT_HIT], (f) =>
-    `<div class="viq-tip-title">${esc(String(f.properties.name))}</div><div class="viq-tip-sub">${esc(String(f.properties.country))} · catalogue port</div>`);
+    features: ports.map((p) => pointFeature([p.lon, p.lat], { id: p.id, name: p.name, country: p.country, category: p.category ?? 'seaport', size: p.harbor_size ?? '' })),
+  }), [ports]);
+
   useEffect(() => {
     if (!map || !ready) return;
-    const h = (e: maplibregl.MapLayerMouseEvent) => {
-      const p = byId.current.get(String(e.features?.[0]?.properties.id));
-      if (p) cb.current(p);
+    map.addSource('ports', { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 46, clusterMaxZoom: 6 });
+    const layers: LayerSpecification[] = [
+      {
+        id: 'ports-cluster', type: 'circle', source: 'ports', filter: ['has', 'point_count'],
+        paint: {
+          'circle-color': ['step', ['get', 'point_count'], '#7CC9E8', 25, '#3B97C4', 100, '#267DA8'],
+          'circle-radius': ['step', ['get', 'point_count'], 13, 25, 17, 100, 22],
+          'circle-stroke-color': 'rgba(255,255,255,0.95)', 'circle-stroke-width': 2.5, 'circle-opacity': 0.92,
+        },
+      },
+      {
+        id: 'ports-cluster-count', type: 'symbol', source: 'ports', filter: ['has', 'point_count'],
+        layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-allow-overlap': true },
+        paint: { 'text-color': '#FFFFFF' },
+      },
+      {
+        id: 'ports-dot', type: 'circle', source: 'ports', filter: ['!', ['has', 'point_count']],
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, ['match', ['get', 'size'], 'Large', 5.5, 'Medium', 4.5, 3.5], 12, ['match', ['get', 'size'], 'Large', 8, 'Medium', 7, 6]],
+          'circle-color': CAT_COLOR_EXPR,
+          'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 1.6,
+        },
+      },
+      {
+        id: 'ports-selected', type: 'circle', source: 'ports', filter: ['==', ['get', 'id'], ''],
+        paint: { 'circle-radius': 13, 'circle-color': 'rgba(38,125,168,0.15)', 'circle-stroke-color': '#173B50', 'circle-stroke-width': 2.5 },
+      },
+      {
+        id: 'ports-label', type: 'symbol', source: 'ports', minzoom: 5, filter: ['!', ['has', 'point_count']],
+        layout: {
+          'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, 1.1],
+          'text-anchor': 'top', 'text-optional': true, 'text-max-width': 9, 'symbol-sort-key': SIZE_RANK_EXPR,
+        },
+        paint: { 'text-color': '#173B50', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.4 },
+      },
+      { id: PORT_HIT, type: 'circle', source: 'ports', filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': 12, 'circle-opacity': 0 } },
+    ];
+    for (const l of layers) map.addLayer(l);
+    const clickPort = (e: maplibregl.MapLayerMouseEvent) => {
+      const id = e.features?.[0]?.properties.id;
+      if (id) cb.current(String(id));
     };
-    map.on('click', PORT_HIT, h);
+    const clickCluster = async (e: maplibregl.MapLayerMouseEvent) => {
+      const f = e.features?.[0];
+      if (!f) return;
+      const src = map.getSource('ports') as GeoJSONSource | undefined;
+      const zoom = await src?.getClusterExpansionZoom(Number(f.properties.cluster_id));
+      if (zoom !== undefined) map.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom: zoom + 0.3, duration: prefersReducedMotion() ? 0 : 700 });
+    };
+    const cursor = (c: string) => () => { map.getCanvas().style.cursor = c; };
+    map.on('click', PORT_HIT, clickPort);
+    map.on('click', 'ports-cluster', clickCluster);
+    map.on('mouseenter', 'ports-cluster', cursor('pointer'));
+    map.on('mouseleave', 'ports-cluster', cursor(''));
     return () => {
-      map.off('click', PORT_HIT, h);
+      map.off('click', PORT_HIT, clickPort);
+      map.off('click', 'ports-cluster', clickCluster);
+      if (!map.getStyle()) return;
+      for (const l of layers) if (map.getLayer(l.id)) map.removeLayer(l.id);
+      if (map.getSource('ports')) map.removeSource('ports');
     };
   }, [map, ready]);
+  useEffect(() => {
+    if (!map || !ready) return;
+    (map.getSource('ports') as GeoJSONSource | undefined)?.setData(data);
+  }, [map, ready, data]);
+  useEffect(() => {
+    if (!map || !ready || !map.getLayer('ports-selected')) return;
+    map.setFilter('ports-selected', ['==', ['get', 'id'], selectedId ?? '']);
+  }, [map, ready, selectedId]);
+  useHoverPopup(map, ready, [PORT_HIT, 'ports-cluster'], (f) => f.properties.cluster
+    ? `<div class="viq-tip-sub">${Number(f.properties.point_count).toLocaleString()} ports · click to expand</div>`
+    : `<div class="viq-tip-title">${esc(String(f.properties.name))}</div><div class="viq-tip-sub">${esc(String(f.properties.country))} · ${esc(categoryLabel(String(f.properties.category)))}</div>`);
   return null;
 }
 

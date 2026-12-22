@@ -38,7 +38,7 @@ export const MainMap: React.FC<Props> = ({ basemap, projection, onReady, onClick
       center: [55, 20],
       zoom: window.innerWidth < 640 ? 1.2 : 1.9,
       minZoom: 0.8,
-      maxZoom: 17,
+      maxZoom: 18,
       attributionControl: { compact: true },
       maxPitch: 60,
       renderWorldCopies: true,
@@ -61,6 +61,7 @@ export const MainMap: React.FC<Props> = ({ basemap, projection, onReady, onClick
       }
     });
     mapRef.current = map;
+    if (import.meta.env.DEV) (window as unknown as { __plannerMap?: maplibregl.Map }).__plannerMap = map;
     onReady(map);
     return () => {
       onReady(null);
@@ -74,16 +75,17 @@ export const MainMap: React.FC<Props> = ({ basemap, projection, onReady, onClick
     const map = mapRef.current;
     if (!map) return;
     const apply = () => applyBasemap(map, basemap);
-    if (map.isStyleLoaded()) apply();
-    else map.once('load', apply);
+    // isStyleLoaded() is false while tiles load (e.g. mid-flight) and 'load' fires only once, so test for the layers.
+    if (map.getLayer('background')) apply();
+    else map.once('style.load', apply);
   }, [basemap]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const apply = () => map.setProjection({ type: projection });
-    if (map.isStyleLoaded()) apply();
-    else map.once('load', apply);
+    if (map.getLayer('background')) apply();
+    else map.once('style.load', apply);
   }, [projection]);
 
   useEffect(() => {
