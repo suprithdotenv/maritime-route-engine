@@ -47,9 +47,8 @@ interface Props {
 }
 
 /**
- * Interactive hero globe: NASA Blue Marble imagery on a MapLibre globe with a daylight atmosphere. On wide screens
- * the Earth fills the right of the viewport (bleeding off the edges) and the copy sits in the light space to its
- * left; on narrow screens the copy sits above and the Earth fills the lower part. The lines are real routes computed
+ * Interactive hero globe: NASA Blue Marble imagery on a MapLibre globe with a daylight atmosphere. The Earth is centred
+ * in the viewport at every size; the copy is an overlay (left on wide screens, top on narrow ones). The lines are real routes computed
  * by the VoyageIQ engine (see SHOWCASE.note); the moving highlights only show direction of travel and are not vessels.
  *
  * India is the focal point: the camera sways gently around it (never a free spin that would turn the view to an
@@ -66,33 +65,23 @@ const RESUME_RAMP_MS = 3000;
 /** Fastest the camera glides back towards India after the visitor has moved it away. */
 const RETURN_DEG_PER_S = 22;
 
-/** Where the globe sits for a w×h hero: its screen centre (cx, cy), radius R, and the edge used to measure it. */
-export function heroFrame(w: number, h: number) {
-  let R: number;
-  let cx: number;
-  let cy: number;
-  let measure: 'left' | 'top';
-  if (w >= 1024 && w / h >= 1.05) {
-    R = Math.min(h * 0.62, w * 0.37);
-    cx = w - R * 0.74;
-    cy = h * 0.54;
-    measure = 'left';
-  } else {
-    // Copy on top, globe below: its top edge sits under the call-to-action buttons.
-    R = Math.min(w * (w < 640 ? 0.84 : 0.7), h * 0.5);
-    const top = h * (w < 640 ? 0.47 : 0.42);
-    cx = w / 2;
-    cy = top + R;
-    measure = 'top';
-  }
-  const padding = {
-    left: Math.max(0, Math.round(2 * cx - w)),
-    right: Math.max(0, Math.round(w - 2 * cx)),
-    top: Math.max(0, Math.round(2 * cy - h)),
-    bottom: Math.max(0, Math.round(h - 2 * cy)),
-  };
-  return { R, cx, cy, measure, padding };
+/**
+ * Where the globe sits for a w×h hero: always centred in the viewport (the copy is an overlay and never moves it),
+ * with radius R; `measure` is an on-screen edge used to fit the zoom to R.
+ */
+export function heroFrame(w: number, h: number, scrollbar = 0) {
+  const vw = w + scrollbar; // the hero is the page width; a classic vertical scrollbar takes the rest of 100vw
+  const R = vw >= 1024 && vw / h >= 1.05 ? Math.min(h * 0.62, vw * 0.45) : Math.min(vw * (vw < 640 ? 0.84 : 0.7), h * 0.5);
+  // Centre at 50vw: shifting by the scrollbar width moves the camera centre half of it to the right.
+  const cx = vw / 2;
+  const cy = h / 2;
+  // Fit along whichever edge is on screen (a tall globe bleeds off the top and bottom, a wide one off the sides).
+  const measure: 'left' | 'top' = cx - R >= cy - R ? 'left' : 'top';
+  return { R, cx, cy, measure, padding: { left: scrollbar, right: 0, top: 0, bottom: 0 } };
 }
+
+/** Width of a classic (space-taking) vertical page scrollbar; 0 for overlay scrollbars. */
+const scrollbarWidth = () => Math.max(0, window.innerWidth - document.documentElement.clientWidth);
 
 /** Distance from the globe centre to its visible edge along one ray (a point is on the globe when it round-trips). */
 function edgeDistance(map: maplibregl.Map, f: ReturnType<typeof heroFrame>): number {
@@ -152,7 +141,7 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
       // Brighter, slightly warmer daylight for the hero.
       style.sky = { ...style.sky, 'atmosphere-blend': 1 };
       const host = el.current.parentElement!;
-      const f = heroFrame(host.clientWidth, host.clientHeight);
+      const f = heroFrame(host.clientWidth, host.clientHeight, scrollbarWidth());
       map = new maplibregl.Map({
         container: el.current,
         style,
@@ -305,7 +294,7 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
       resizeTimer = window.setTimeout(() => {
         const host = container.parentElement;
         if (!host) return;
-        const f = heroFrame(host.clientWidth, host.clientHeight);
+        const f = heroFrame(host.clientWidth, host.clientHeight, scrollbarWidth());
           map.resize();
         const from = map.getZoom();
         restZoom.current = fitHero(map, f);

@@ -153,8 +153,8 @@ export function Landing() {
     <div className="min-h-full overflow-x-clip bg-abyss text-ink">
       <FloatingNav scrolled={scrolled} onNav={scrollTo} />
 
-      {/* Hero: the Earth fills the viewport (right of the copy on wide screens, below it on narrow ones). */}
-      <section className="relative h-[100svh] min-h-[560px] overflow-hidden bg-[radial-gradient(110%_95%_at_70%_58%,#CFE9F5_0%,#E6F4F9_42%,#FAFCFA_78%)]" aria-labelledby="hero-title">
+      {/* Hero: the Earth is centred in the viewport; the copy is an overlay (left on wide screens, top on narrow). */}
+      <section className="relative h-[100svh] min-h-[560px] overflow-hidden bg-[radial-gradient(110%_95%_at_50%_50%,#CFE9F5_0%,#E6F4F9_42%,#FAFCFA_78%)]" aria-labelledby="hero-title">
         {globeFailed ? (
           <GlobeFallback reason="Interactive globe unavailable (WebGL is off in this browser)." />
         ) : (
@@ -165,19 +165,18 @@ export function Landing() {
           </ErrorBoundary>
         )}
 
-        {/* Soft ivory wash: keeps the copy legible where it meets the Earth's limb, and fades the limb into the page. */}
-        <div className="pointer-events-none absolute inset-y-0 left-0 hidden w-[42%] bg-[linear-gradient(90deg,rgba(250,252,250,0.97)_0%,rgba(250,252,250,0.9)_52%,rgba(250,252,250,0)_100%)] wide:block" aria-hidden="true" />
-
         <div className="pointer-events-none relative z-10 flex h-full flex-col items-center px-5 pt-[clamp(84px,12svh,132px)] text-center wide:items-start wide:justify-center wide:pl-[clamp(40px,6.5vw,128px)] wide:pr-0 wide:pt-0 wide:text-left">
-          <div className="flex flex-col items-center wide:max-w-[min(30vw,520px)] wide:items-start">
-            <h1 id="hero-title" className="rise text-[min(12vw,7svh)] font-light leading-none tracking-[0.22em] text-deepsea [margin-right:-0.22em] sm:text-[min(8vw,8svh)] wide:text-[min(4vw,8svh,4.6rem)] wide:[margin-right:0]" style={{ animationDelay: '0.05s' }}>
+          <div className="relative flex flex-col items-center wide:max-w-[min(30vw,520px)] wide:items-start">
+            {/* Soft ivory glow behind the copy only, so it stays legible over the globe without a card. */}
+            <div className="pointer-events-none absolute -inset-x-16 -inset-y-16 -z-10 rounded-[50%] bg-[radial-gradient(closest-side,rgba(250,252,250,0.95)_0%,rgba(250,252,250,0.9)_45%,rgba(250,252,250,0.55)_72%,rgba(250,252,250,0)_100%)] wide:-inset-x-36 wide:-inset-y-28" aria-hidden="true" />
+            <h1 id="hero-title" className="rise text-[min(12vw,7svh)] font-light leading-none tracking-[0.22em] text-deepsea [text-shadow:0_0_16px_rgba(250,252,250,0.95),0_0_3px_rgba(250,252,250,0.9)] [margin-right:-0.22em] sm:text-[min(8vw,8svh)] wide:text-[min(4vw,8svh,4.6rem)] wide:[margin-right:0]" style={{ animationDelay: '0.05s' }}>
               VOYAGEIQ
             </h1>
             <span className="rise mt-[clamp(12px,2.2svh,22px)] block h-[3px] w-14 rounded-full bg-[linear-gradient(90deg,#39B8B0,#7CC9E8)]" style={{ animationDelay: '0.1s' }} aria-hidden="true" />
-            <p className="rise mt-[clamp(12px,2.2svh,22px)] text-[clamp(1.3rem,min(5.4vw,3.6svh),2rem)] font-semibold leading-[1.15] tracking-tight text-ink wide:text-[clamp(1.5rem,min(2.2vw,4.2svh),2.3rem)]" style={{ animationDelay: '0.14s' }}>
+            <p className="rise mt-[clamp(12px,2.2svh,22px)] text-[clamp(1.3rem,min(5.4vw,3.6svh),2rem)] font-semibold leading-[1.15] tracking-tight text-ink [text-shadow:0_0_16px_rgba(250,252,250,0.95),0_0_3px_rgba(250,252,250,0.9)] wide:text-[clamp(1.5rem,min(2.2vw,4.2svh),2.3rem)]" style={{ animationDelay: '0.14s' }}>
               Intelligent Maritime Route Planning.
             </p>
-            <p className="rise mt-3 max-w-md text-[clamp(1rem,1.3vw,1.2rem)] leading-relaxed text-muted" style={{ animationDelay: '0.22s' }}>
+            <p className="rise mt-3 max-w-md text-[clamp(1rem,1.3vw,1.2rem)] leading-relaxed text-[#3B5563] [text-shadow:0_0_16px_rgba(250,252,250,0.95),0_0_3px_rgba(250,252,250,0.9)]" style={{ animationDelay: '0.22s' }}>
               Explore smarter routes across the world&apos;s oceans.
             </p>
             <div className="rise pointer-events-auto mt-[clamp(18px,3.4svh,34px)] flex flex-wrap items-center justify-center gap-3 max-sm:flex-nowrap max-sm:gap-2 wide:justify-start" style={{ animationDelay: '0.3s' }}>
