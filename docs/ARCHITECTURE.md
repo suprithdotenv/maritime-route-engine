@@ -65,11 +65,19 @@ demo-scale instance a single process is the right size.
 
 ## Frontend
 
-`frontend/src`: `App.tsx` (state and orchestration), `components/maps` (Leaflet layers), `components/panels`
-(directions, alternatives, zones, vessels, port view), `hooks/useZones.ts`, `useVessels.ts` (shared records
+`frontend/src`: `Root.tsx` (hash routing: `#/` landing, `#/plan` planner; the planner is lazy-loaded behind an
+error boundary), `landing/` (landing page; the 3D globe and coverage map are separate lazy chunks, mounted only
+when visible, with static fallbacks when WebGL is unavailable or the map fails), `App.tsx` (planner state and
+orchestration), `components/maps` (MapLibre GL JS: `style.ts` dark chart / relief-imagery style,
+`overlay.ts` GeoJSON layer helpers, `layers.tsx` routes, ports, zones, markers; globe and flat projections),
+`components/panels` (directions, alternatives, route summary, zones, vessels, port view), `hooks/useZones.ts`, `useVessels.ts` (shared records
 read-only + the user's own records in `localStorage`, sent inline), `services/api.ts` (timeouts, retries,
-error mapping), `lib/geo.ts` (antimeridian handling). Build-time configuration only: `VITE_API_BASE_URL`
-(empty = same origin), `VITE_MAPILLARY_TOKEN` (optional).
+error mapping), `services/geocode.ts` (place search, coordinate parsing), `lib/geo.ts` (antimeridian
+handling). Build-time configuration only: `VITE_API_BASE_URL` (empty = same origin), `VITE_GEOCODER_URL`
+(place search; empty disables), `VITE_TILES_URL` / `VITE_GLYPHS_URL` (self-hosted tiles), `VITE_MAPILLARY_TOKEN`
+(optional). MapLibre runs its tile decoding in a Web Worker shipped as a hashed same-origin `.mjs` asset.
+The landing page's example routes (`src/data/showcase-routes.json`) are real engine output, regenerated with
+`scripts/showcase_routes.py` against a running API.
 
 ## Limitations
 

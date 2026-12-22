@@ -45,4 +45,9 @@ the **operator token**, and the **host**.
 - A single shared operator token, not per-user accounts or an audit trail of who used it (zone changes are
   recorded as events, without identity).
 - The optional Open-Meteo integration sends route coordinates to a third party when enabled.
+- The web UI loads map tiles and fonts from OpenFreeMap (`tiles.openfreemap.org`) and imagery from NASA GIBS
+  (`gibs.earthdata.nasa.gov`); those hosts see the visitor's IP address and the map area viewed. Place search
+  sends the typed search text to the Photon geocoder (`photon.komoot.io` by default). Route endpoints and
+  results are never sent to these services. Set `VITE_GEOCODER_URL=` (empty) to disable place search, or point
+  it and `VITE_TILES_URL` / `VITE_GLYPHS_URL` at self-hosted services; update `CSP_CONNECT_SRC` to match.
 - The Python image runs on Debian slim; base-image CVEs without fixes are reported but not blocking.

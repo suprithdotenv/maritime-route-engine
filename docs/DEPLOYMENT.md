@@ -93,6 +93,24 @@ Sources: [Hetzner cost-optimised cloud](https://www.hetzner.com/cloud/cost-optim
    verified against the VM console). Variable: `DOMAIN`. Then a `v*` tag runs CI → pushes images → waits for
    approval → deploys → smoke-tests readiness and one real route.
 
+## Map data and third-party services
+
+The web UI needs no map API key. It uses these public services by default. Each is configurable at image
+build time (`docker build --build-arg ...`, see `frontend/.env.example`):
+
+| What | Default host | Terms | Override |
+|---|---|---|---|
+| Vector tiles and fonts (chart basemap, labels) | `tiles.openfreemap.org` | OpenFreeMap: free, no key, commercial use allowed; attribution "OpenFreeMap © OpenMapTiles, data from OpenStreetMap" (shown on the map) | `VITE_TILES_URL`, `VITE_GLYPHS_URL` (any OpenMapTiles-schema source) |
+| Shaded relief (chart basemap) | `tiles.openfreemap.org/natural_earth` | Natural Earth, public domain | served with the tiles |
+| Relief and bathymetry imagery (globe, imagery mode) | `gibs.earthdata.nasa.gov` | NASA GIBS Blue Marble; NASA asks for acknowledgement (shown on the map) | none (remove the `imagery` source in `components/maps/style.ts`) |
+| Place search | `photon.komoot.io` | Photon (OpenStreetMap data), fair use, no key | `VITE_GEOCODER_URL`; empty disables place search |
+
+The nginx image's Content Security Policy allows exactly these hosts in `connect-src` (`CSP_CONNECT_SRC` in
+`frontend/Dockerfile`) and `worker-src 'self' blob:` for MapLibre's worker. If you change a host, update
+`CSP_CONNECT_SRC` at runtime (it is an environment variable of the web container). For heavy public traffic,
+self-host tiles (e.g. an OpenFreeMap or Protomaps instance) and a Photon instance rather than relying on the
+public endpoints' fair-use capacity.
+
 ## Updating
 
 - **Code:** tag a release (or run *Release and deploy* manually with "deploy" checked). The API restarts in

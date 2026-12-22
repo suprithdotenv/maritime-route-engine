@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/python-3.12-blue?logo=python&logoColor=white" alt="Python 3.12" />
   <img src="https://img.shields.io/badge/FastAPI-0.168-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19" />
-  <img src="https://img.shields.io/badge/Leaflet-1.9-199900?logo=leaflet&logoColor=white" alt="Leaflet" />
+  <img src="https://img.shields.io/badge/MapLibre_GL-6-396CB2?logo=maplibre&logoColor=white" alt="MapLibre GL" />
 </p>
 
 > **Decision support only — not for navigation.** VoyageIQ is not certified navigation software (not ECDIS,
@@ -28,8 +28,11 @@ Dover) a route uses.
 
 - **Routing:** A\* on a precomputed global ocean graph (3,141 nodes, 10,853 edges) with curated passage
   corridors, exact water validation, corridor refinement and harbour connectors.
-- **Web UI:** React 19 + Leaflet map, port search, directions panel with alternatives, exclusion zones and
-  vessels kept in your browser, port view, mobile bottom-sheet layout.
+- **Web UI:** React 19 + MapLibre GL JS. A landing page with an interactive 3D globe of routes computed by
+  the engine, and a map-first planner (`#/plan`): place and coordinate search, route summary with distance,
+  calculation time and chokepoints, alternatives, exclusion zones and vessels kept in your browser, ETA and
+  reroute, a clearly labelled voyage simulation (not live AIS), port view, and a bottom-sheet layout on phones.
+  Map data needs no API key (see [Map data and third-party services](docs/DEPLOYMENT.md#map-data-and-third-party-services)).
 - **API:** versioned REST API (`/api/v1`) with consistent error envelopes, request ids, rate limits and
   liveness/readiness endpoints — see [docs/API.md](docs/API.md).
 
