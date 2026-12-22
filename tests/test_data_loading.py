@@ -1,5 +1,3 @@
-import pytest
-from shapely.geometry import Point
 from app.geo.data_loader import data_loader
 from app.geo.spatial_index import spatial_index
 

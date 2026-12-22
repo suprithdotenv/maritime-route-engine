@@ -23,4 +23,18 @@ Thumbs.db
 .DS_Store
 
 # Large data folder (too big for GitHub)
-data/
+/data/
+
+# Local documents and databases (not for the public repo)
+docs/*.pdf
+*.db
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+frontend/.env.*
+!frontend/.env.example
+
+# Tool caches
+.ruff_cache/

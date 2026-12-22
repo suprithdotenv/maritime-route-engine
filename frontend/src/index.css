@@ -1,82 +1,199 @@
+/* MapLibre's CSS goes in the components layer so utilities such as `absolute inset-0` win over its
+   `.maplibregl-map { position: relative }` (unlayered CSS would beat every Tailwind utility). */
 @import "tailwindcss";
-@import "leaflet/dist/leaflet.css";
+@import "maplibre-gl/dist/maplibre-gl.css" layer(components);
+@import "@fontsource-variable/inter";
+
+@theme {
+  --font-sans: "Inter Variable", Inter, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  /* Surfaces, darkest to lightest */
+  --color-abyss: #040a13;
+  --color-deep: #07111d;
+  --color-panel: #0b1726;
+  --color-raised: #112033;
+  --color-line: #1d3047;
+
+  /* Text */
+  --color-ink: #e6edf5;
+  --color-muted: #8ea3b8;
+  --color-faint: #5d7287;
+
+  /* Signal colours */
+  --color-accent: #5ed3e6;
+  --color-accent-strong: #8fe3f0;
+  --color-ok: #4fd1a1;
+  --color-warn: #f2b84b;
+  --color-danger: #f06d5b;
+}
 
 html, body, #root {
   height: 100%;
   width: 100%;
   margin: 0;
   padding: 0;
-  overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  background-color: #0b111e;
-  color: #e2e8f0;
+  background: var(--color-abyss);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* The planner is a full-screen app; the landing page scrolls. */
+body.app-locked, body.app-locked #root { overflow: hidden; }
+
+::selection { background: rgba(94, 211, 230, 0.3); }
+
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* Translucent panels over the map */
+.glass {
+  background: rgba(9, 20, 34, 0.78);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid rgba(120, 160, 200, 0.12);
+  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.6);
 }
-::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.6);
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(51, 65, 85, 0.8);
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 1);
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass { background: rgba(9, 20, 34, 0.96); }
 }
 
-/* Leaflet map customization */
-.leaflet-container {
-  height: 100%;
+/* Form controls in the dark theme */
+input, select, textarea { color-scheme: dark; }
+.field {
+  height: 2.5rem;
   width: 100%;
-  background-color: #09101d !important;
+  border-radius: 0.6rem;
+  border: 1px solid var(--color-line);
+  background: rgba(4, 10, 19, 0.55);
+  padding: 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--color-ink);
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+.field::placeholder { color: var(--color-faint); }
+.field:hover { border-color: #2a4462; }
+.field:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 3px rgba(94, 211, 230, 0.16); }
+
+:focus-visible { outline: 2px solid rgba(94, 211, 230, 0.8); outline-offset: 2px; }
+
+/* ---------------------------------------------------------------- map chrome */
+.maplibregl-map { font-family: var(--font-sans); background: var(--color-abyss); }
+.maplibregl-ctrl-attrib,
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background: rgba(4, 10, 19, 0.7) !important;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+.maplibregl-ctrl-attrib a { color: #a9bccf !important; }
+.maplibregl-ctrl-attrib-button { filter: invert(0.85); }
+.maplibregl-ctrl-scale {
+  background: rgba(4, 10, 19, 0.6);
+  border-color: var(--color-muted);
+  color: var(--color-ink);
+  font-size: 10px;
+}
+.maplibregl-ctrl-group { background: rgba(9, 20, 34, 0.85); }
+.maplibregl-ctrl-group button + button { border-top-color: var(--color-line); }
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(0.85); }
+
+.viq-popup .maplibregl-popup-content {
+  background: rgba(7, 17, 29, 0.95);
+  color: var(--color-ink);
+  border: 1px solid rgba(120, 160, 200, 0.18);
+  border-radius: 10px;
+  padding: 7px 10px;
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.7);
+  font-size: 12px;
+  pointer-events: none;
+}
+.viq-popup .maplibregl-popup-tip { display: none; }
+.viq-tip-title { font-weight: 600; }
+.viq-tip-sub { color: var(--color-muted); }
+
+.viq-marker {
+  display: flex;
+  height: 26px;
+  width: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  font: 700 11px/1 var(--font-sans);
+  box-shadow: 0 0 0 4px rgba(4, 10, 19, 0.55), 0 4px 12px rgba(0, 0, 0, 0.5);
+  cursor: default;
+  transition: transform 0.15s ease;
+}
+.viq-marker:hover { transform: scale(1.12); }
+.viq-marker-origin { background: #e6edf5; color: #03121f; }
+.viq-marker-dest { background: var(--color-accent); color: #03121f; }
+.viq-marker-stop { background: #03121f; color: #e6edf5; border: 2px solid #e6edf5; height: 22px; width: 22px; }
+.viq-marker-position {
+  height: 16px;
+  width: 16px;
+  border-radius: 9999px;
+  background: var(--color-warn);
+  border: 3px solid #03121f;
+  box-shadow: 0 0 0 6px rgba(242, 184, 75, 0.25);
 }
 
-.leaflet-popup-content-wrapper {
-  background: #0f172a !important;
-  color: #e2e8f0 !important;
-  border: 1px solid #1e293b !important;
-  border-radius: 8px !important;
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5) !important;
+/* ---------------------------------------------------------------- feedback */
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 25%, rgba(255, 255, 255, 0.09) 37%, rgba(255, 255, 255, 0.04) 63%);
+  background-size: 800px 100%;
+  animation: shimmer 1.4s ease infinite;
+  border-radius: 6px;
 }
 
-.leaflet-popup-tip {
-  background: #0f172a !important;
+@keyframes indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
 }
+.indeterminate { animation: indeterminate 1.4s ease-in-out infinite; }
 
-.leaflet-popup-close-button {
-  color: #94a3b8 !important;
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
 }
+.rise { animation: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 
-/* Pulse animation for markers */
-@keyframes pulse-ring {
-  0% {
-    transform: scale(0.7);
-    opacity: 0.9;
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.fade-in { animation: fade-in 0.6s ease both; }
+
+@keyframes scroll-cue {
+  0%, 100% { transform: translateY(0); opacity: 0.5; }
+  50% { transform: translateY(6px); opacity: 1; }
+}
+.scroll-cue { animation: scroll-cue 2.2s ease-in-out infinite; }
+
+.scrollbar-thin { scrollbar-width: thin; scrollbar-color: #243a54 transparent; }
+.scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { background: #243a54; border-radius: 3px; }
+
+.ship-icon { transition: none; will-change: transform; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
   }
-  100% {
-    transform: scale(2.2);
-    opacity: 0;
-  }
 }
 
-.marker-pulse-emerald {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background: rgba(16, 185, 129, 0.5);
-  animation: pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+/* Planner: move the map's bottom-right controls (attribution, scale) out from under the results panel / sheet. */
+.viq-planner .maplibregl-ctrl-bottom-right {
+  right: var(--viq-br-right, 0px);
+  bottom: var(--viq-br-bottom, 0px);
+  transition: right 0.3s ease, bottom 0.3s ease;
 }
 
-.marker-pulse-rose {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background: rgba(244, 63, 94, 0.5);
-  animation: pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+/* Phones: the scale bar collides with the map buttons; the distance is shown in the route summary instead. */
+@media (max-width: 639px) {
+  .viq-planner .maplibregl-ctrl-scale { display: none; }
 }

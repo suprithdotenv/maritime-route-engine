@@ -1,0 +1,77 @@
+# Rendered by the nginx image's envsubst step (only BACKEND_URL, CSP_CONNECT_SRC and REAL_IP_FROM are substituted).
+# X-Forwarded-For is believed ONLY from ${REAL_IP_FROM}: the address of the TLS proxy in front of nginx
+# (Caddy's fixed address in docker-compose.prod.yml). Trusting whole private ranges would let any client spoof
+# its IP whenever Docker NATs connections through the bridge gateway, which defeats per-IP rate limits.
+set_real_ip_from ${REAL_IP_FROM};
+real_ip_header X-Forwarded-For;
+
+server {
+    listen 8080;
+    server_name _;
+    server_tokens off;
+    root /usr/share/nginx/html;
+
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types application/json application/javascript text/css image/svg+xml text/plain;
+    # .mjs (MapLibre worker) is served as application/javascript and compressed via the type above.
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Permissions-Policy "geolocation=(), camera=(), microphone=()" always;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # API: long timeout for route computations (server budget 60 s + queueing).
+    location /api/ {
+        proxy_pass ${BACKEND_URL};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;   # overwrite: never forward a client-supplied chain
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 180s;
+        proxy_send_timeout 30s;
+        client_max_body_size 2m;
+    }
+    location ~ ^/(docs|redoc|openapi\.json)$ {
+        proxy_pass ${BACKEND_URL};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+    }
+
+    # Hashed build assets never change: cache for a year.
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+
+        # MapLibre's worker is an ES module (.mjs); browsers refuse module scripts without a JavaScript MIME type.
+        location ~* \.mjs$ {
+            types { }
+            default_type application/javascript;
+            expires 1y;
+            add_header Cache-Control "public, immutable" always;
+            add_header X-Content-Type-Options "nosniff" always;
+            try_files $uri =404;
+        }
+    }
+
+    # Single-page app: unknown paths fall back to index.html, which is never cached (picks up new deploys).
+    location / {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:; connect-src ${CSP_CONNECT_SRC}; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+        try_files $uri /index.html;
+    }
+}

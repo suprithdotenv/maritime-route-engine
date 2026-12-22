@@ -1,0 +1,19 @@
+# Never send the dataset, local state or tooling to the Docker build context.
+data/
+.git/
+.github/
+.venv/
+venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.ruff_cache/
+frontend/
+docs/
+tests/
+agents/
+*.db
+*.md
+!README.md
+.env
+.env.*

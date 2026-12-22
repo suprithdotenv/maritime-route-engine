@@ -1,7 +1,5 @@
-import pytest
 from app.routing.global_graph import global_graph
 from app.geo.spatial_index import spatial_index
-from app.geo.geometry import geodesic_distance_km
 from app.routing.local_routing import connect_point_to_graph, disconnect_point_from_graph
 from app.routing.shortest_path import find_shortest_path
 

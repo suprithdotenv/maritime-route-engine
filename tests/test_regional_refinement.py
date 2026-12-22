@@ -1,4 +1,3 @@
-import pytest
 from app.routing.regional_refinement import regional_refiner
 from app.geo.geometry import create_corridor_polygon, route_total_distance_km
 from app.routing.route_validation import route_validator

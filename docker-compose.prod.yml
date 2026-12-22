@@ -1,0 +1,59 @@
+# Production overlay for a single VM (e.g. Hetzner CX32 / AX, 8 GB RAM):
+#   cp .env.example .env   # fill in DOMAIN, VOYAGEIQ_ADMIN_TOKEN, VOYAGEIQ_DATA_BASE_URL, ...
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Caddy terminates TLS (automatic Let's Encrypt certificates) and is the only service with public ports.
+services:
+  backend:
+    image: ${VOYAGEIQ_API_IMAGE:-ghcr.io/suprithdotenv/voyageiq-api:latest}
+    environment:
+      # token (default): operator writes need VOYAGEIQ_ADMIN_TOKEN (the API refuses to start without a
+      # 24+ character token); disabled: shared records are read-only and no token is needed.
+      VOYAGEIQ_WRITE_ACCESS: ${VOYAGEIQ_WRITE_ACCESS:-token}
+      VOYAGEIQ_ADMIN_TOKEN: ${VOYAGEIQ_ADMIN_TOKEN:-}
+      VOYAGEIQ_CORS_ORIGINS: https://${DOMAIN:?set DOMAIN in .env}
+      VOYAGEIQ_DATA_BASE_URL: ${VOYAGEIQ_DATA_BASE_URL:?set VOYAGEIQ_DATA_BASE_URL in .env}
+    volumes: !override
+      - data:/data                 # artifacts fetched from object storage, persisted across restarts
+      - state:/state
+    healthcheck:
+      start_period: 15m            # first boot downloads ~1.2 GB before the server starts
+
+  frontend:
+    image: ${VOYAGEIQ_WEB_IMAGE:-ghcr.io/suprithdotenv/voyageiq-web:latest}
+    ports: !reset []
+    environment:
+      REAL_IP_FROM: 172.31.250.10/32      # only Caddy's X-Forwarded-For is trusted
+    networks: [default, edge]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+    networks:
+      edge:
+        ipv4_address: 172.31.250.10
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+
+volumes:
+  data:
+  caddy_data:
+  caddy_config:
