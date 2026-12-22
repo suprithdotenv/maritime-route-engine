@@ -8,7 +8,12 @@ COPY . .
 # Empty = same origin (nginx proxies /api). Set to https://api.example.com when the API is on another origin.
 ARG VITE_API_BASE_URL=""
 ARG VITE_MAPILLARY_TOKEN=""
-ENV VITE_API_BASE_URL=$VITE_API_BASE_URL VITE_MAPILLARY_TOKEN=$VITE_MAPILLARY_TOKEN
+# Place search service (empty disables it) and optional self-hosted map tiles / fonts; see frontend/.env.example.
+ARG VITE_GEOCODER_URL="https://photon.komoot.io"
+ARG VITE_TILES_URL=""
+ARG VITE_GLYPHS_URL=""
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL VITE_MAPILLARY_TOKEN=$VITE_MAPILLARY_TOKEN \
+    VITE_GEOCODER_URL=$VITE_GEOCODER_URL VITE_TILES_URL=$VITE_TILES_URL VITE_GLYPHS_URL=$VITE_GLYPHS_URL
 RUN npm run typecheck && npm test && npx vite build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine
@@ -20,7 +25,7 @@ COPY --from=build /src/dist /usr/share/nginx/html
 # REAL_IP_FROM: address of a trusted reverse proxy in front of nginx (default: trust no one's X-Forwarded-For).
 ENV BACKEND_URL=http://backend:8000 \
     REAL_IP_FROM=127.0.0.1/32 \
-    CSP_CONNECT_SRC="'self' https://commons.wikimedia.org https://graph.mapillary.com" \
+    CSP_CONNECT_SRC="'self' https://tiles.openfreemap.org https://gibs.earthdata.nasa.gov https://photon.komoot.io https://commons.wikimedia.org https://graph.mapillary.com" \
     NGINX_ENVSUBST_FILTER="BACKEND_URL|CSP_CONNECT_SRC|REAL_IP_FROM"
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
