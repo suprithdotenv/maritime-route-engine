@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { maplibregl } from '../components/maps/maplibre';
 import { buildStyle } from '../components/maps/style';
-import { esc, type FC } from '../components/maps/overlay';
+import { esc, unwrap, type FC } from '../components/maps/overlay';
 import type { MetaPassage, Port } from '../types';
 import { SHOWCASE } from './showcase';
 
@@ -43,7 +43,7 @@ export default function CoverageMap({ ports, passages, onFailed }: Props) {
     map.on('load', () => {
       const routes: FC = {
         type: 'FeatureCollection',
-        features: SHOWCASE.routes.map((r) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: r.coordinates } })),
+        features: SHOWCASE.routes.map((r) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: unwrap(r.coordinates) } })),
       };
       map.addSource('routes', { type: 'geojson', data: routes });
       map.addLayer({ id: 'routes', type: 'line', source: 'routes', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#5ed3e6', 'line-width': 1.2, 'line-opacity': 0.45 } });

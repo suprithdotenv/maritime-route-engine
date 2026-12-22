@@ -130,15 +130,15 @@ export function App() {
   const resultsVisible = view === 'directions' && !!(loading || result || routeError);
   const rightPanel = isDesktop && resultsVisible;
 
-  const padding = useCallback((): Padding => {
+  const padding = useCallback((withResults = resultsVisible): Padding => {
     if (isMobile) return { top: 76, left: 28, right: 28, bottom: Math.round(window.innerHeight * 0.5) };
-    if (isDesktop) return { top: 84, left: LEFT_W + 40, right: (resultsVisible ? RIGHT_W : 0) + 72, bottom: 48 };
+    if (isDesktop) return { top: 84, left: LEFT_W + 40, right: (withResults ? RIGHT_W : 0) + 72, bottom: 48 };
     return { top: 84, left: LEFT_W + 40, right: 72, bottom: 48 };
   }, [isMobile, isDesktop, resultsVisible]);
 
   const fitCandidates = useCallback((cands: Candidate[]) => {
     if (!map || !cands.length) return;
-    fitTo(map, cands.map((c) => c.coordinates), padding(), 8);
+    fitTo(map, cands.map((c) => c.coordinates), padding(true), 8); // results panel is (about to be) open
   }, [map, padding]);
 
   const computeCandidates = useCallback(async () => {
@@ -555,8 +555,9 @@ export function App() {
       className="viq-planner relative h-full w-full overflow-hidden bg-abyss"
       style={{
         // Keep the map's attribution and scale visible beside the panels (licence requirement for the attribution).
-        ['--viq-br-right' as string]: `${rightPanel && !nav ? RIGHT_W + 24 : 0}px`,
-        ['--viq-br-bottom' as string]: isMobile && !nav ? (sheetOpen ? '68svh' : '64px') : '0px',
+        // Phones and desktop alike: sit left of the map button column (40 px wide + margins).
+        ['--viq-br-right' as string]: `${nav ? 0 : (rightPanel ? RIGHT_W + 24 : 0) + 56}px`,
+        ['--viq-br-bottom' as string]: nav ? '0px' : isMobile ? (sheetOpen ? '68svh' : '64px') : '40px',
       }}
     >
       <MainMap

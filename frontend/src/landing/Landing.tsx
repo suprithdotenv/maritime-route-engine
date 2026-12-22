@@ -20,10 +20,11 @@ function useLiveFacts() {
   const [passages, setPassages] = useState<MetaPassage[]>([]);
   const [health, setHealth] = useState<ReadinessResponse | null>(null);
   const [apiDown, setApiDown] = useState(false);
+  const [metaSettled, setMetaSettled] = useState(false);
   useEffect(() => {
     const ctrl = new AbortController();
     listPorts(undefined, 200, ctrl.signal).then((r) => setPorts(r.ports)).catch(() => setApiDown(true));
-    getMeta().then((m) => setPassages(m.passages)).catch(() => setApiDown(true));
+    getMeta().then((m) => setPassages(m.passages)).catch(() => setApiDown(true)).finally(() => setMetaSettled(true));
     getHealth(ctrl.signal).then((h) => setHealth(h.body)).catch(() => setApiDown(true));
     return () => ctrl.abort();
   }, []);
@@ -32,7 +33,7 @@ function useLiveFacts() {
     const m = /n=(\d+)/.exec(fp);
     return m ? Number(m[1]) : null;
   }, [health]);
-  return { ports, passages, health, apiDown, waterPolygons };
+  return { ports, passages, health, apiDown, metaSettled, waterPolygons };
 }
 
 /** Mounts children only once the placeholder approaches the viewport (keeps WebGL contexts and tiles off until needed). */
@@ -146,7 +147,7 @@ export function Landing() {
           </div>
         </div>
 
-        <div className="pointer-events-none absolute bottom-6 right-5 hidden max-w-xs text-right text-[11px] leading-relaxed text-faint sm:block sm:right-8">
+        <div className="pointer-events-none absolute bottom-14 right-5 hidden max-w-xs text-right text-[11px] leading-relaxed text-faint sm:block sm:right-8">
           Lines are real routes computed by VoyageIQ.<br />Drag to rotate · Ctrl + scroll or two fingers to zoom
         </div>
         <a href="#how" onClick={scrollTo('how')} className="absolute bottom-6 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1 text-[11px] uppercase tracking-[0.2em] text-faint transition-colors hover:text-muted" aria-label="Scroll to learn more">
@@ -257,7 +258,7 @@ export function Landing() {
           </div>
           <div className="relative mt-10 h-[340px] overflow-hidden rounded-2xl border border-line bg-abyss sm:h-[460px]">
             <WhenVisible className="absolute inset-0">
-              <CoverageSlot ports={facts.ports} passages={facts.passages} />
+              <CoverageSlot ports={facts.ports} passages={facts.passages} ready={facts.metaSettled} apiDown={facts.apiDown} />
             </WhenVisible>
           </div>
           <ul className="mt-6 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
@@ -351,12 +352,14 @@ export function Landing() {
   );
 }
 
-function CoverageSlot({ ports, passages }: { ports: Port[]; passages: MetaPassage[] }) {
+function CoverageSlot({ ports, passages, ready, apiDown }: { ports: Port[]; passages: MetaPassage[]; ready: boolean; apiDown: boolean }) {
   const [failed, setFailed] = useState(() => !webglAvailable());
-  if (failed || !ports.length) {
+  if (failed || !ports.length || !ready) {
     return (
       <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted">
-        {failed ? 'The coverage map needs WebGL, which is unavailable in this browser.' : 'Loading the port catalogue…'}
+        {failed ? 'The coverage map needs WebGL, which is unavailable in this browser.'
+          : apiDown && !ports.length ? 'The routing API cannot be reached right now, so the port catalogue cannot be shown. Please try again later.'
+          : 'Loading the port catalogue…'}
       </div>
     );
   }

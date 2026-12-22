@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { maplibregl } from './maplibre';
 import { type GeoJSONSource, type LayerSpecification, type Map as MlMap, type MapGeoJSONFeature } from 'maplibre-gl';
 import type { Position } from '../../types';
+import { unwrap } from '../../lib/geo';
 
 export type MapInstance = MlMap;
 export type FC = GeoJSON.FeatureCollection;
@@ -99,19 +100,7 @@ export function useHoverPopup(map: MapInstance | null, ready: boolean, layerIds:
 export const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-/** Make longitudes continuous (no jumps > 180°) so lines cross the antimeridian the short way. */
-export function unwrap(pts: Position[]): Position[] {
-  if (!pts.length) return [];
-  const out: Position[] = [[pts[0][0], pts[0][1]]];
-  for (let i = 1; i < pts.length; i++) {
-    let lon = pts[i][0];
-    const prev = out[i - 1][0];
-    while (lon - prev > 180) lon -= 360;
-    while (lon - prev < -180) lon += 360;
-    out.push([lon, pts[i][1]]);
-  }
-  return out;
-}
+export { unwrap };
 
 export const lineFeature = (coords: Position[], properties: Record<string, unknown> = {}): GeoJSON.Feature => ({
   type: 'Feature',
