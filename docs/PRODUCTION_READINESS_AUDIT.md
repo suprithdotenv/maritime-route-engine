@@ -1,6 +1,6 @@
 # VoyageIQ production-readiness audit
 
-Audit of branch `feature/phase1-routing-foundation` at commit `2619b9f` (2026-12-22), before production
+Audit of branch `feature/phase1-routing-foundation` at commit `68db23b` (2026-12-22), before production
 hardening, with the fix for each finding. Every finding below was reproduced or measured on this machine
 (Fedora, 16 GB RAM, Python 3.12, real OSM dataset); none is hypothetical.
 
@@ -128,13 +128,13 @@ UX; **Low** = hygiene.
 - **016:** all settings via environment (`.env.example`); `settings.problems()` stops startup on invalid or
   unsafe production config (`*` CORS, open writes, short token).
 - **017:** readiness exposes reason codes, never filesystem paths.
-- **018:** legacy `traversed_chokepoints` returned passage ids since `9adf75a`; restored names (caught by the
+- **018:** legacy `traversed_chokepoints` returned passage ids since `f617aa9`; restored names (caught by the
   real-data tests, which had been failing).
 
 ### Independent review round (PRI-001 … PRI-019)
 
 An independent reviewer re-tested the hardened build (docs/PRODUCTION_REVIEW.md, PRODUCTION_ISSUES.md) and
-found that some fixes above did not hold under adversarial use. Fixed in commits `700b77e` and `083dade`:
+found that some fixes above did not hold under adversarial use. Fixed in commits `e987ddc` and `f46533b`:
 
 - **PRI-001 (High) — one client could starve everyone:** a cold arbitrary-point request held the single
   engine for 84 s; other users got 503 after waiting 30 s. Now: per-client fair share (1 computation in flight
