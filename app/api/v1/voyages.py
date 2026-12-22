@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
+from app.core.security import require_write_access
 from app.api.v1.router import ERR, actor_of, ensure_ready, get_engine, request_id_of
 from app.api.v1.schemas import ConstraintSelection, LonLatPair
 from app.db.base import get_session
@@ -24,7 +25,10 @@ from app.geo.geometry import route_total_distance_km
 from app.routing.engine import DATA_LIMITATIONS, RouteEngine
 from app.services.zone_service import ZoneService
 
-router = APIRouter(prefix="/api/v1/voyages", tags=["voyages"], responses=ERR)
+# Voyages and their approval workflow are operator records: every endpoint needs write access
+# (open in development; an operator token on public deployments).
+router = APIRouter(prefix="/api/v1/voyages", tags=["voyages"], responses=ERR,
+                   dependencies=[Depends(require_write_access)])
 
 
 class RouteRef(BaseModel):

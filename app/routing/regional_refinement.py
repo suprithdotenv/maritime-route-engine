@@ -4,8 +4,9 @@ from typing import List, Tuple, Dict, Any, Optional, Callable
 import networkx as nx
 import numpy as np
 import shapely
-from shapely.geometry import Point, LineString
+from shapely.geometry import Point
 
+from app.core.concurrency import ComputeBudget
 from app.core.config import settings
 from app.geo.geometry import (
     create_corridor_polygon,
@@ -66,6 +67,7 @@ class RegionalRouteRefiner:
         steps_to_run = step_sizes.get(min(refinement_level, 3), [1.2])
 
         for level_idx, step_deg in enumerate(steps_to_run):
+            ComputeBudget.check("regional refinement")
             # 1. Create geographic corridor polygon around current route
             corridor_poly = create_corridor_polygon(current_route, buffer_km=self.buffer_km)
             minx, miny, maxx, maxy = corridor_poly.bounds

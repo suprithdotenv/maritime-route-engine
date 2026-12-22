@@ -5,7 +5,7 @@ validation is no longer returned with a warning; the response reports `route_fou
 """
 import logging
 import time
-from typing import Dict, Any, Tuple, List
+from typing import Dict, Any, Tuple
 
 from app.routing.engine import route_engine, RouteEngine
 
@@ -56,7 +56,8 @@ class RoutingService:
             "regional_nodes_count": c["regional_nodes_count"],
             "regional_edges_count": c["regional_edges_count"],
             "refinement_level_reached": refinement_level,
-            "traversed_chokepoints": [p["id"] for p in c["traversed_passages"]],
+            # Legacy contract (MVP): passage display names; /api/v1 exposes ids and names separately.
+            "traversed_chokepoints": [p["name"] for p in c["traversed_passages"]],
             "error_detail": None,
         }
         if include_debug:

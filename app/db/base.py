@@ -26,9 +26,17 @@ def make_engine(url: str) -> Engine:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
     eng = create_engine(url, **kwargs)
     if url.startswith("sqlite"):
+        file_db = ":memory:" not in url and url not in ("sqlite://", "sqlite:///")
+
         @event.listens_for(eng, "connect")
         def _fk_on(dbapi_conn, _):  # enforce FK constraints in SQLite
             dbapi_conn.execute("PRAGMA foreign_keys=ON")
+            # Concurrent API threads: wait for a lock instead of failing with "database is locked", and use
+            # WAL so readers never block the writer (durable across crashes with synchronous=NORMAL).
+            dbapi_conn.execute("PRAGMA busy_timeout=5000")
+            if file_db:
+                dbapi_conn.execute("PRAGMA journal_mode=WAL")
+                dbapi_conn.execute("PRAGMA synchronous=NORMAL")
     return eng
 
 

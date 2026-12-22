@@ -1,8 +1,14 @@
 """Real-data tests (everything outside tests/unit) need the OSM water polygons in data/.
 They are skipped, with a reason, when the dataset is absent so the fast suite still runs anywhere."""
-import pytest
+import os
 
-from app.core.config import settings
+# Abuse limits are exercised by dedicated tests that set them explicitly; keep them out of the way elsewhere.
+os.environ.setdefault("VOYAGEIQ_API_RATE_LIMIT_PER_MINUTE", "0")
+os.environ.setdefault("VOYAGEIQ_WRITE_RATE_LIMIT_PER_MINUTE", "0")
+
+import pytest  # noqa: E402
+
+from app.core.config import settings  # noqa: E402
 
 
 def pytest_collection_modifyitems(config, items):

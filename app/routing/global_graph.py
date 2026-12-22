@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import os
 import pickle
 import threading
 import time
@@ -13,13 +14,15 @@ from shapely.geometry import Point, MultiLineString
 from shapely.strtree import STRtree
 
 from app.core.config import settings
+from app.geo.artifacts import ArtifactError, load_manifest, verify_file
 from app.geo.spatial_index import spatial_index as default_spatial_index
 from app.geo.geometry import geodesic_distance_km, geodesic_lines
-from app.routing.chokepoints import get_supported_chokepoints, CHOKEPOINTS
+from app.routing.chokepoints import get_supported_chokepoints
+from app.routing.corridor_repair import repair_edge
 
 logger = logging.getLogger(__name__)
 
-GRAPH_ALGORITHM_VERSION = "global-graph/2.0.0"  # v2: antimeridian edges, passage-tagged edges, manifest
+GRAPH_ALGORITHM_VERSION = "global-graph/2.1.1"  # 2.0: antimeridian, passage tags, manifest; 2.1: exact corridor repair
 
 
 def _registry_hash(registry: Dict[str, Any]) -> str:
@@ -101,30 +104,53 @@ class GlobalRoutingGraph:
         }
 
     # ----------------------------------------------------------- load/build
-    def load_or_build(self) -> nx.Graph:
-        """Load the graph from cache if its manifest matches the current inputs, otherwise rebuild."""
+    def load_or_build(self, allow_build: Optional[bool] = None) -> nx.Graph:
+        """Load the graph from cache if its manifest matches the current inputs; otherwise rebuild it when
+        allowed (VOYAGEIQ_GRAPH_BUILD_ON_START), else raise `ArtifactError`.
+
+        When artifact verification is on, the pickle's SHA-256 is checked against artifacts.manifest.json
+        before it is unpickled (unpickling untrusted bytes can execute code).
+        """
+        allow_build = settings.graph_build_on_start if allow_build is None else allow_build
+        if self.cache_path is None:      # in-memory graph (tests, tooling): nothing to load, always build
+            allow_build = True
         with self._lock:
             if self._graph is not None:
                 return self._graph
             expected = self.expected_manifest()
+            problem: Optional[ArtifactError] = None
             if self.cache_path and self.cache_path.exists() and self.manifest_path.exists():
                 try:
                     stored = json.loads(self.manifest_path.read_text())
                     if all(stored.get(k) == v for k, v in expected.items()):
+                        self._verify_pickle()
                         t0 = time.time()
                         with open(self.cache_path, "rb") as f:
-                            self._graph = pickle.load(f)  # trusted internal artefact (ADR-07)
+                            graph = pickle.load(f)  # verified or trusted internal artefact (ADR-07)
+                        self._check_graph(graph)
+                        self._graph = graph
                         self.manifest = stored
                         logger.info(
                             f"Loaded global graph ({self._graph.number_of_nodes()} nodes, "
                             f"{self._graph.number_of_edges()} edges) in {time.time()-t0:.2f}s"
                         )
                         return self._graph
-                    logger.warning("Global graph cache manifest is stale; rebuilding.")
-                except Exception as e:  # corrupted manifest/cache → rebuild
-                    logger.warning(f"Could not load graph cache ({e}); rebuilding.")
+                    stale = sorted(k for k, v in expected.items() if stored.get(k) != v)
+                    problem = ArtifactError("GRAPH_CACHE_STALE",
+                                            f"Global graph cache was built from different inputs ({', '.join(stale)}).")
+                except ArtifactError as e:
+                    problem = e
+                except Exception as e:  # corrupted manifest/cache
+                    problem = ArtifactError("GRAPH_CACHE_CORRUPT", f"Could not load graph cache: {type(e).__name__}: {e}")
             elif self.cache_path and self.cache_path.exists():
-                logger.warning("Global graph cache has no manifest (pre-v2 cache); rebuilding.")
+                problem = ArtifactError("GRAPH_CACHE_STALE", "Global graph cache has no manifest (pre-v2 cache).")
+            else:
+                problem = ArtifactError("GRAPH_CACHE_MISSING", f"Global graph cache {self.cache_path} not found.")
+
+            if not allow_build:
+                raise ArtifactError(problem.code, f"{problem} Graph building at startup is disabled "
+                                    f"(VOYAGEIQ_GRAPH_BUILD_ON_START=false); run: python -m scripts.data_pipeline build")
+            logger.warning(f"{problem} Rebuilding (this takes several minutes).")
 
             G, stats = self._build()
             self._graph = G
@@ -136,12 +162,39 @@ class GlobalRoutingGraph:
                 "build_stats": stats,
             }
             if self.cache_path:
-                self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-                with open(self.cache_path, "wb") as f:
-                    pickle.dump(G, f)
-                self.manifest_path.write_text(json.dumps(self.manifest, indent=2))
-                logger.info(f"Saved global graph cache + manifest to {self.cache_path}")
+                try:
+                    self.save()
+                except OSError as e:     # read-only data volume: keep serving from memory
+                    logger.warning(f"Could not write graph cache ({e}); the graph will be rebuilt on next start.")
             return self._graph
+
+    def save(self) -> None:
+        """Write pickle + manifest atomically (temp file + rename), so a crash never leaves a torn cache."""
+        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.cache_path.with_suffix(".pickle.tmp")
+        with open(tmp, "wb") as f:
+            pickle.dump(self._graph, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, self.cache_path)
+        tmpm = self.manifest_path.with_suffix(".json.tmp")
+        tmpm.write_text(json.dumps(self.manifest, indent=2))
+        os.replace(tmpm, self.manifest_path)
+        logger.info(f"Saved global graph cache + manifest to {self.cache_path}")
+
+    def _verify_pickle(self) -> None:
+        if settings.verify_artifacts == "off" or self.cache_path != settings.global_graph_cache_path:
+            return
+        manifest = load_manifest(settings.artifact_manifest_path)
+        if manifest is None:
+            raise ArtifactError("ARTIFACT_MANIFEST_MISSING",
+                                f"Artifact verification is on but {settings.artifact_manifest_path} does not exist; "
+                                f"refusing to unpickle an unverified graph.")
+        verify_file(self.cache_path.parent, manifest, self.cache_path.name)
+        verify_file(self.cache_path.parent, manifest, self.manifest_path.name)
+
+    @staticmethod
+    def _check_graph(graph) -> None:
+        if not isinstance(graph, nx.Graph) or graph.number_of_nodes() == 0 or graph.number_of_edges() == 0:
+            raise ArtifactError("GRAPH_CACHE_CORRUPT", "Global graph cache does not contain a usable graph.")
 
     def _build(self) -> Tuple[nx.Graph, Dict[str, Any]]:
         logger.info(f"Building global sparse maritime graph (grid {self.grid_step_deg}°)...")
@@ -163,6 +216,7 @@ class GlobalRoutingGraph:
         # 2. Curated passage corridors (edges validated; invalid edges logged and kept out)
         chokepoint_endpoints = []
         invalid_corridor_edges = []
+        repaired_corridor_edges = []
         for chk_key, chk_data in self.passages.items():
             corridor = chk_data["corridor"]
             prev = None
@@ -171,16 +225,30 @@ class GlobalRoutingGraph:
                 if coord not in G:
                     G.add_node(coord, node_type="chokepoint", chokepoint=chk_key)
                 if prev is not None:
-                    if self.spatial.is_edge_valid(prev, coord, max_step_km=2.0):
+                    if self.spatial.segment_in_water_exact(prev, coord):
                         G.add_edge(prev, coord, weight=geodesic_distance_km(prev, coord),
                                    edge_type="chokepoint_corridor", chokepoint=chk_key)
                     else:
-                        invalid_corridor_edges.append({"passage": chk_key, "from": prev, "to": coord})
-                        logger.error(f"Passage '{chk_key}' edge {prev}->{coord} failed water validation; skipped.")
+                        # Curated waypoints clip a bank: replace the edge by an exact-validated water path.
+                        path = repair_edge(self.spatial, prev, coord)
+                        if path is None:
+                            invalid_corridor_edges.append({"passage": chk_key, "from": prev, "to": coord})
+                            logger.error(f"Passage '{chk_key}' edge {prev}->{coord} crosses land and no water "
+                                         f"path was found; edge omitted (passage may be unusable).")
+                        else:
+                            for u, v in zip(path, path[1:]):
+                                for n in (u, v):
+                                    if n not in G:
+                                        G.add_node(n, node_type="chokepoint", chokepoint=chk_key)
+                                G.add_edge(u, v, weight=geodesic_distance_km(u, v),
+                                           edge_type="chokepoint_corridor", chokepoint=chk_key)
+                            repaired_corridor_edges.append({"passage": chk_key, "from": prev, "to": coord,
+                                                            "replacement_points": len(path)})
                 prev = coord
             chokepoint_endpoints.append((round(float(corridor[0][0]), 4), round(float(corridor[0][1]), 4)))
             chokepoint_endpoints.append((round(float(corridor[-1][0]), 4), round(float(corridor[-1][1]), 4)))
         stats["invalid_corridor_edges"] = invalid_corridor_edges
+        stats["repaired_corridor_edges"] = repaired_corridor_edges
 
         # 3. Lattice edges (incl. across the antimeridian)
         all_nodes = list(G.nodes)

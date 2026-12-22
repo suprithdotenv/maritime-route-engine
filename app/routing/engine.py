@@ -19,13 +19,18 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import networkx as nx
+import numpy as np
+from pyproj import Geod
 
+from app.core.concurrency import BudgetExceeded, ComputeBudget, ComputeGate
+from app.core.config import settings
 from app.geo.geometry import (
     geodesic_distance_km, route_total_distance_km, crosses_antimeridian, densify_geodesic_polyline,
 )
 from app.geo.spatial_index import spatial_index as default_spatial_index
 from app.routing.chokepoints import CHOKEPOINTS, check_for_chokepoint_limitation
 from app.routing.constraints import ConstraintSet
+from app.routing.corridor_repair import SegmentPolicy, repair_edge
 from app.routing.global_graph import global_graph as default_global_graph, GRAPH_ALGORITHM_VERSION
 from app.routing.local_routing import connect_point_to_graph, disconnect_point_from_graph
 from app.routing.regional_refinement import regional_refiner as default_refiner
@@ -35,6 +40,7 @@ from app.routing.shortest_path import find_shortest_path
 logger = logging.getLogger(__name__)
 
 LonLat = Tuple[float, float]
+_GEOD = Geod(ellps="WGS84")
 ENGINE_VERSION = "route-engine/2.0.0"
 KM_PER_NM = 1.852
 
@@ -51,6 +57,9 @@ DIRECT_LOS_MAX_KM = 400.0
 PENALTY_STRETCH_LIMIT = 1.5      # penalty-based alternatives must be <= 1.5x the shortest distance
 MAX_SHARED_FRACTION = 0.6        # candidates sharing > 60% of their coarse length are "the same route"
 MAX_REPAIR_ITERATIONS = 12       # coarse search repeats after removing edges that fail the exact check
+CONNECTOR_SEARCH_NODES = 6       # nearest graph nodes tried by the raster water-path connector
+CONNECTOR_SEARCH_KM = 900.0
+CONNECTOR_RESOLUTIONS = ((0.03, 0.3), (0.01, 0.15), (0.004, 0.06))
 OUTPUT_DENSIFY_KM = 20.0         # published geometry: straight (planar) pieces <= 20 km follow the geodesic
 
 
@@ -106,13 +115,21 @@ def remaining_route(route: List[LonLat], position: LonLat) -> Tuple[List[LonLat]
     return rem, geodesic_distance_km(position, proj), i
 
 
+# One gate per process: all engines share the process-wide GEOS state (see app/core/concurrency.py).
+compute_gate = ComputeGate(max_waiting=settings.route_queue_max, wait_timeout_s=settings.route_queue_timeout_s)
+
+
 class RouteEngine:
-    def __init__(self, spatial=None, graph=None, refiner=None, validator=None):
+    def __init__(self, spatial=None, graph=None, refiner=None, validator=None, gate: Optional[ComputeGate] = None,
+                 budget_s: Optional[float] = None):
+        self.gate = gate or compute_gate
+        self.budget_s = settings.route_compute_budget_s if budget_s is None else budget_s
         self.spatial = spatial or default_spatial_index
         self.graph = graph or default_global_graph
         self.refiner = refiner or default_refiner
         self.validator = validator or default_validator
         self._water_cache: Dict[frozenset, bool] = {}
+        self._connector_cache: Dict[tuple, list] = {}
 
     # ------------------------------------------------------------ metadata
     def versions(self) -> Dict[str, Any]:
@@ -174,6 +191,100 @@ class RouteEngine:
             return False
         return constraints is None or constraints.is_empty or constraints.segment_ok(u, v)
 
+    def _connect_by_water_path(self, G: nx.Graph, p: LonLat, constraints) -> List[LonLat]:
+        """Connect `p` to the nearest reachable graph nodes through an exact-validated raster water path.
+        Intermediate points become temporary `connector` nodes of this per-request graph."""
+        # No zones and an empty zone set give identical paths, so they share one cache entry.
+        key = (round(p[0], 4), round(p[1], 4),
+               constraints.fingerprint() if constraints is not None and not constraints.is_empty else "")
+        cached = self._connector_cache.get(key)
+        policy = None
+        if constraints is not None and not constraints.is_empty:
+            policy = SegmentPolicy(segment_ok=constraints.segment_ok, point_blocked=constraints.points_blocked)
+        if cached is None:
+            nodes = [n for n in G.nodes if n != p and G.nodes[n].get("node_type") in ("ocean_grid", "chokepoint")]
+            arr = np.asarray(nodes, dtype=float)
+            _, _, dm = _GEOD.inv(np.full(len(arr), p[0]), np.full(len(arr), p[1]), arr[:, 0], arr[:, 1])
+            order = np.argsort(dm)
+            cached = []
+            for j in order[:CONNECTOR_SEARCH_NODES]:
+                ComputeBudget.check("harbour connection search")
+                if dm[j] > CONNECTOR_SEARCH_KM * 1000:
+                    break
+                path = repair_edge(self.spatial, p, nodes[j], resolutions=CONNECTOR_RESOLUTIONS, ok=policy,
+                                   max_cells=600_000)
+                if path:
+                    cached.append(path)
+                    if len(cached) >= 2:
+                        break
+            if len(self._connector_cache) < 2000:
+                self._connector_cache[key] = cached
+        reached = []
+        for path in cached:
+            if path[-1] not in G:
+                continue
+            for u, v in zip(path, path[1:]):
+                for n in (u, v):
+                    if n not in G:
+                        G.add_node(n, node_type="connector")
+                G.add_edge(u, v, weight=geodesic_distance_km(u, v), edge_type="port_connector")
+            reached.append(path[1])
+        return reached
+
+    # ------------------------------------------------- connector cache (persisted)
+    CONNECTOR_CACHE_FORMAT = 1
+
+    def warm_connectors(self, points: Sequence[LonLat]) -> Dict[str, Any]:
+        """Precompute harbour water-path connectors (no constraints) for `points`, e.g. the port catalogue.
+
+        Mirrors what `_coarse_leg` does for a leg endpoint: snap, try straight connectors, and only when none
+        passes the exact water check search a raster water path. Returns per-point statistics."""
+        stats = {"points": 0, "needed_water_path": 0, "connected": 0, "seconds": 0.0}
+        t0 = time.time()
+        with self.gate.slot():
+            G = self.graph.request_graph(None)
+            for pt in points:
+                stats["points"] += 1
+                res = self.spatial.snap(float(pt[0]), float(pt[1]))
+                if not res.ok:
+                    continue
+                p, conns = connect_point_to_graph(G, res.point, spatial=self.spatial, already_snapped=True)
+                try:
+                    ok = [n for n in conns if self._segment_exactly_ok(p, n, None)]
+                    if not ok:
+                        stats["needed_water_path"] += 1
+                        if self._connect_by_water_path(G, p, None):
+                            stats["connected"] += 1
+                    else:
+                        stats["connected"] += 1
+                finally:
+                    disconnect_point_from_graph(G, p)
+                    G.remove_nodes_from([n for n, d in list(G.nodes(data=True)) if d.get("node_type") == "connector"])
+        stats["seconds"] = round(time.time() - t0, 1)
+        return stats
+
+    def export_connectors(self) -> Dict[str, Any]:
+        """Unconstrained connector paths as JSON-serialisable data, tied to the graph they were built for."""
+        entries = [{"point": [k[0], k[1]], "paths": [[list(q) for q in path] for path in v]}
+                   for k, v in self._connector_cache.items() if k[2] == ""]
+        m = getattr(self.graph, "manifest", {}) or {}
+        return {"format": self.CONNECTOR_CACHE_FORMAT, "graph_algorithm": GRAPH_ALGORITHM_VERSION,
+                "dataset_fingerprint": m.get("dataset_fingerprint"), "engine": ENGINE_VERSION, "entries": entries}
+
+    def import_connectors(self, data: Dict[str, Any]) -> int:
+        """Load connectors exported by `export_connectors`; ignored (returns 0) if built for another graph."""
+        m = getattr(self.graph, "manifest", {}) or {}
+        if (data.get("format") != self.CONNECTOR_CACHE_FORMAT or data.get("graph_algorithm") != GRAPH_ALGORITHM_VERSION
+                or data.get("dataset_fingerprint") != m.get("dataset_fingerprint")):
+            logger.warning("Port connector cache was built for a different graph or dataset; ignoring it.")
+            return 0
+        n = 0
+        for e in data.get("entries", []):
+            key = (round(float(e["point"][0]), 4), round(float(e["point"][1]), 4), "")
+            self._connector_cache[key] = [[(float(q[0]), float(q[1])) for q in path] for path in e["paths"]]
+            n += 1
+        return n
+
     def _coarse_leg(self, G: nx.Graph, a: LonLat, b: LonLat, constraints, weight) -> Tuple[List[LonLat], float]:
         """Shortest coarse path a→b whose every segment passes the EXACT water/zone check.
 
@@ -186,16 +297,20 @@ class RouteEngine:
             return [a, b], d
         removed = 0
         for _ in range(MAX_REPAIR_ITERATIONS):
+            ComputeBudget.check("coarse search")
             pa = pb = None
             try:
                 pa, ca = connect_point_to_graph(G, a, spatial=self.spatial, already_snapped=True, edge_ok=seg_ok)
                 pb, cb = connect_point_to_graph(G, b, spatial=self.spatial, already_snapped=True, edge_ok=seg_ok)
-                # Drop connectors that fail the exact check before searching
+                # Drop connectors that fail the exact check before searching; if none survive, search a real
+                # water path out to the graph (sheltered harbours behind islands/headlands).
                 for p, conns in ((pa, ca), (pb, cb)):
                     for n in list(conns):
                         if not self._segment_exactly_ok(p, n, constraints):
                             G.remove_edge(p, n)
                             conns.remove(n)
+                    if not conns:
+                        conns.extend(self._connect_by_water_path(G, p, constraints))
                 if not ca or not cb:
                     which = "start" if not ca else "end"
                     raise RoutingFailure(
@@ -280,6 +395,7 @@ class RouteEngine:
         legs_info, warnings = [], []
         refine_nodes = refine_edges = 0
         for li, leg in enumerate(coarse.legs):
+            ComputeBudget.check("refinement")
             refined, stats = self._refine_leg(leg, constraints, level)
             refine_nodes += stats["nodes"]
             refine_edges += stats["edges"]
@@ -341,6 +457,24 @@ class RouteEngine:
         refinement_level: int = 1,
         max_alternatives: int = 3,
     ) -> Dict[str, Any]:
+        """Up to `max_alternatives` validated candidates. Serialised through the compute gate (raises
+        `EngineBusy`) and bounded by the compute budget (raises `BudgetExceeded` if not even the shortest
+        route could be finished in time; alternatives are dropped with a warning when time runs short)."""
+        with self.gate.slot(), ComputeBudget(self.budget_s).active():
+            return self._generate_candidates(origin, destination, waypoints=waypoints, constraints=constraints,
+                                             refinement_level=refinement_level,
+                                             max_alternatives=max_alternatives)
+
+    def _generate_candidates(
+        self,
+        origin: LonLat,
+        destination: LonLat,
+        *,
+        waypoints: Sequence[LonLat] = (),
+        constraints: Optional[ConstraintSet] = None,
+        refinement_level: int = 1,
+        max_alternatives: int = 3,
+    ) -> Dict[str, Any]:
         t0 = time.time()
         timings: Dict[str, float] = {}
         warnings = list(check_for_chokepoint_limitation(tuple(origin), tuple(destination)))
@@ -375,14 +509,19 @@ class RouteEngine:
             return self._failure(base, f, t0, timings)
         pool: List[CoarseRoute] = [shortest]
 
-        if max_alternatives > 1:
+        if max_alternatives > 1 and self._alternatives_time_left():
             # (a) passage avoidance: for each passage on the shortest route, the best route that avoids it
             for key in shortest.passages:
+                if not self._alternatives_time_left(base["warnings"]):
+                    break
                 name = CHOKEPOINTS.get(key, {}).get("name", key)
                 try:
                     Gb = self.graph.request_graph(constraints, blocked_passages={key})
                     pool.append(self._coarse_route(Gb, points, constraints, strategy=f"avoid:{key}",
                                                    label=f"Avoids {name}", method="astar_passage_avoidance"))
+                except BudgetExceeded:
+                    self._note_budget(base["warnings"])
+                    break
                 except RoutingFailure as f:
                     base["rejected"].append({"strategy": f"avoid:{key}", "label": f"Avoids {name}",
                                              "reason_code": f.code,
@@ -390,6 +529,8 @@ class RouteEngine:
             # (b) edge-penalty iterations for corridor diversity
             penalized: Dict[frozenset, float] = {}
             for it in range(2):
+                if not self._alternatives_time_left(base["warnings"]):
+                    break
                 for cand in pool:
                     for e in cand.edges:
                         penalized[e] = penalized.get(e, 1.0) * 2.0
@@ -402,6 +543,9 @@ class RouteEngine:
                     pool.append(self._coarse_route(G, points, constraints, weight=weight,
                                                    strategy=f"penalty:{it + 1}", label="Alternative corridor",
                                                    method="astar_edge_penalty"))
+                except BudgetExceeded:
+                    self._note_budget(base["warnings"])
+                    break
                 except RoutingFailure:
                     break
         timings["candidate_pool_ms"] = round((time.time() - t1) * 1000, 1)
@@ -415,6 +559,11 @@ class RouteEngine:
         for cand in selected:
             try:
                 fin = self._finalize(cand, constraints, refinement_level)
+            except BudgetExceeded:
+                if not results:
+                    raise                        # not even the shortest route could be finished in time
+                self._note_budget(base["warnings"])
+                break
             except RoutingFailure as f:
                 base["rejected"].append({"strategy": cand.strategy, "label": cand.label,
                                          "reason_code": f.code, "reason": f.message, "details": f.details})
@@ -469,6 +618,23 @@ class RouteEngine:
         timings["total_ms"] = round((time.time() - t0) * 1000, 1)
         base["timings_ms"] = timings
         return base
+
+    BUDGET_WARNING = ("The search for alternative routes was cut short by the server's compute time limit; "
+                      "fewer alternatives than requested may be shown.")
+
+    def _note_budget(self, warnings: List[str]) -> None:
+        if self.BUDGET_WARNING not in warnings:
+            warnings.append(self.BUDGET_WARNING)
+
+    def _alternatives_time_left(self, warnings: Optional[List[str]] = None) -> bool:
+        """Alternatives are optional: start another one only while at least half the budget remains, so the
+        shortest route can always be refined and validated in time."""
+        left = ComputeBudget.remaining()
+        if left is None or left > 0.5 * self.budget_s:
+            return True
+        if warnings is not None:
+            self._note_budget(warnings)
+        return False
 
     @staticmethod
     def _join_legs(legs: List[List[LonLat]]) -> List[LonLat]:
@@ -529,7 +695,9 @@ class RouteEngine:
 
     # ------------------------------------------------------------ validate
     def validate(self, coords: Sequence[LonLat], constraints: Optional[ConstraintSet] = None) -> Dict[str, Any]:
-        return self.validator.validate_route([tuple(c) for c in coords], constraints=constraints, spatial=self.spatial)
+        with self.gate.slot(), ComputeBudget(self.budget_s).active():
+            return self.validator.validate_route([tuple(c) for c in coords], constraints=constraints,
+                                                 spatial=self.spatial)
 
     # ------------------------------------------------------------- reroute
     def reroute(
@@ -545,6 +713,13 @@ class RouteEngine:
         speed_kn: Optional[float] = None,
     ) -> Dict[str, Any]:
         """Recompute from the current position and compare with the previous (remaining) route."""
+        with self.gate.slot(), ComputeBudget(self.budget_s).active():
+            return self._reroute(current_position, destination, waypoints=waypoints, constraints=constraints,
+                                 previous_route=previous_route, refinement_level=refinement_level,
+                                 max_alternatives=max_alternatives, speed_kn=speed_kn)
+
+    def _reroute(self, current_position, destination, *, waypoints, constraints, previous_route, refinement_level,
+                 max_alternatives, speed_kn) -> Dict[str, Any]:
         res = self.generate_candidates(current_position, destination, waypoints=waypoints,
                                        constraints=constraints, refinement_level=refinement_level,
                                        max_alternatives=max_alternatives)

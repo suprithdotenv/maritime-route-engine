@@ -3,13 +3,14 @@ from datetime import datetime, timezone
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
 from app.api.v1.environment import get_environment
 from app.api.v1.router import ERR, rate_limit
+from app.core.security import require_write_access
 from app.api.v1.schemas import LonLatPair
 from app.db.base import get_session
 from app.db.models import RouteSetRow, VesselRow
@@ -77,7 +78,8 @@ def list_vessels(db: Session = Depends(get_session)):
     return [_out(r) for r in db.scalars(select(VesselRow).order_by(VesselRow.created_at))]
 
 
-@router.post("/vessels", response_model=VesselOut, status_code=201, tags=["vessels"])
+@router.post("/vessels", response_model=VesselOut, status_code=201, tags=["vessels"],
+             dependencies=[Depends(require_write_access)])
 def create_vessel(body: VesselIn, db: Session = Depends(get_session)):
     r = VesselRow(**body.model_dump())
     db.add(r)
@@ -90,7 +92,8 @@ def get_vessel(vessel_id: str, db: Session = Depends(get_session)):
     return _out(_get(db, vessel_id))
 
 
-@router.put("/vessels/{vessel_id}", response_model=VesselOut, tags=["vessels"])
+@router.put("/vessels/{vessel_id}", response_model=VesselOut, tags=["vessels"],
+             dependencies=[Depends(require_write_access)])
 def update_vessel(vessel_id: str, body: VesselIn, db: Session = Depends(get_session)):
     r = _get(db, vessel_id)
     for k, v in body.model_dump().items():
@@ -100,7 +103,8 @@ def update_vessel(vessel_id: str, body: VesselIn, db: Session = Depends(get_sess
     return _out(r)
 
 
-@router.delete("/vessels/{vessel_id}", status_code=204, tags=["vessels"])
+@router.delete("/vessels/{vessel_id}", status_code=204, tags=["vessels"],
+             dependencies=[Depends(require_write_access)])
 def delete_vessel(vessel_id: str, db: Session = Depends(get_session)):
     from app.db.models import VoyageRow
     v = _get(db, vessel_id)
@@ -115,17 +119,34 @@ class EvaluateRequest(BaseModel):
     route_set_id: Optional[str] = None
     candidate_ids: Optional[List[str]] = None
     coordinates: Optional[List[LonLatPair]] = Field(default=None, min_length=2, max_length=20000)
-    vessel_id: str
+    vessel_id: Optional[str] = None
+    vessel: Optional[VesselIn] = Field(default=None, description="Unsaved vessel profile (alternative to vessel_id)")
     speed_kn: Optional[float] = Field(default=None, gt=0, le=40)
     departure_time: datetime
     include_conditions: bool = False
+
+    @model_validator(mode="after")
+    def _one_vessel(self):
+        if (self.vessel_id is None) == (self.vessel is None):
+            raise ValueError("Provide exactly one of vessel_id or vessel.")
+        return self
+
+
+class _InlineVessel:
+    """Duck-typed stand-in for VesselRow built from an unsaved VesselIn."""
+
+    def __init__(self, v: VesselIn):
+        now = datetime.now(timezone.utc)
+        for k, val in v.model_dump().items():
+            setattr(self, k, val)
+        self.id, self.created_at, self.updated_at = "inline", now, now
 
 
 @router.post("/routes/evaluate", tags=["routes"], dependencies=[Depends(rate_limit)])
 def evaluate(body: EvaluateRequest, db: Session = Depends(get_session),
              env: EnvironmentService = Depends(get_environment)):
     """Estimate duration/ETA, fuel and CO2 per route using deterministic, documented baselines."""
-    vessel = _get(db, body.vessel_id)
+    vessel = _get(db, body.vessel_id) if body.vessel_id else _InlineVessel(body.vessel)
     speed = body.speed_kn or vessel.service_speed_kn
     dep = body.departure_time if body.departure_time.tzinfo else body.departure_time.replace(tzinfo=timezone.utc)
     routes = []

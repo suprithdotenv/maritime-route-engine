@@ -1,5 +1,5 @@
 import logging
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from app.core.config import settings
 from app.api.schemas import (
     RootResponse,
@@ -12,6 +12,7 @@ from app.geo.data_loader import data_loader
 from app.geo.spatial_index import spatial_index
 from app.routing.global_graph import global_graph
 from app.routing.chokepoints import get_supported_chokepoints, get_unsupported_chokepoints
+from app.api.v1.router import rate_limit
 from app.services.routing_service import routing_service
 
 logger = logging.getLogger(__name__)
@@ -28,12 +29,12 @@ def get_root():
         supported_functionality=[
             "Global maritime shortest-path routing (Dijkstra / A*)",
             "Geodesic distance calculation on WGS84 ellipsoid",
-            "Geometric validation against 1.2 GB OpenStreetMap water polygons",
+            "Geometric validation against OpenStreetMap water polygons",
             "Regional corridor route refinement without global graph blowup",
             "Narrow-strait and canal navigation (Suez Canal, Malacca, Hormuz, Dover, Gibraltar, Bab-el-Mandeb)",
             "Chokepoint dataset limitation reporting (Panama Canal freshwater locks)",
             "Line-of-sight nautical route smoothing and shortcutting",
-            "Comprehensive route debugging and diagnostics"
+            "Versioned API under /api/v1 (see /docs)",
         ]
     )
 
@@ -69,60 +70,35 @@ def _require_ready():
     eng = routing_service.engine
     if not (eng.spatial.is_ready and eng.graph.is_loaded):
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail="Routing engine is still loading. Retry shortly.")
+                            detail="Routing engine is still loading. Retry shortly.",
+                            headers={"Retry-After": "10"})
 
 
-@router.post("/route", response_model=RouteResponse)
+def _compute(request: RouteRequest, include_debug: bool) -> dict:
+    _require_ready()
+    try:
+        return routing_service.calculate_route(
+            origin=(request.origin.lon, request.origin.lat),
+            destination=(request.destination.lon, request.destination.lat),
+            refinement_level=request.refinement_level,
+            include_debug=include_debug,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    # EngineBusy / BudgetExceeded / unexpected errors are mapped by app.api.errors (503 / 503 / 500 without
+    # internal details); they must not be swallowed here.
+
+
+@router.post("/route", response_model=RouteResponse, dependencies=[Depends(rate_limit)])
 def calculate_route(request: RouteRequest):
-    """Compute the shortest maritime route between origin and destination."""
-    _require_ready()
-    try:
-        origin_pt = (request.origin.lon, request.origin.lat)
-        dest_pt = (request.destination.lon, request.destination.lat)
-
-        result = routing_service.calculate_route(
-            origin=origin_pt,
-            destination=dest_pt,
-            refinement_level=request.refinement_level,
-            include_debug=False
-        )
-        return RouteResponse(**result)
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
-    except Exception as e:
-        logger.exception("Error computing route")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Routing internal error. See server logs."
-        )
+    """Compute the shortest maritime route between origin and destination (legacy MVP endpoint;
+    new clients should use POST /api/v1/routes/candidates)."""
+    return RouteResponse(**_compute(request, include_debug=False))
 
 
-@router.post("/route/debug", response_model=RouteDebugResponse)
+@router.post("/route/debug", response_model=RouteDebugResponse, dependencies=[Depends(rate_limit)])
 def calculate_route_debug(request: RouteRequest):
-    """Compute maritime route and return comprehensive diagnostic development data."""
-    _require_ready()
-    try:
-        origin_pt = (request.origin.lon, request.origin.lat)
-        dest_pt = (request.destination.lon, request.destination.lat)
-
-        result = routing_service.calculate_route(
-            origin=origin_pt,
-            destination=dest_pt,
-            refinement_level=request.refinement_level,
-            include_debug=True
-        )
-        return RouteDebugResponse(**result)
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e)
-        )
-    except Exception as e:
-        logger.exception("Error computing route with debug")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Routing internal error. See server logs."
-        )
+    """Compute a route with diagnostic data. Disabled in production (VOYAGEIQ_ENABLE_DEBUG_ENDPOINTS)."""
+    if not settings.enable_debug_endpoints:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    return RouteDebugResponse(**_compute(request, include_debug=True))

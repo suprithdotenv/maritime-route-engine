@@ -1,0 +1,5 @@
+# Development and CI tools. Locked: requirements-dev.txt (uv pip compile requirements-dev.in -o requirements-dev.txt)
+-c requirements.txt
+pytest>=8.0.0
+ruff>=0.8.0
+pip-audit>=2.7.0

@@ -72,6 +72,7 @@ class ConstraintEventRow(Base):
 
 class RouteSetRow(Base):
     __tablename__ = "route_sets"
+    __table_args__ = (Index("ix_route_sets_created_at", "created_at"),)
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     kind: Mapped[str] = mapped_column(String(20), default="candidates")   # candidates | reroute

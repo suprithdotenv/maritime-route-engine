@@ -1,9 +1,6 @@
 """VoyageIQ API v1 (Phase 1): ports, route candidates, validation, rerouting, exclusion zones, readiness."""
 import json
 import logging
-import threading
-import time
-from collections import defaultdict, deque
 from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
@@ -15,13 +12,16 @@ from sqlalchemy.orm import Session
 from app.api.errors import ApiError
 from app.api.v1.schemas import (
     CandidateSetResponse, CandidatesRequest, ErrorResponse, PortListResponse, PortOut, ReadinessResponse,
-    RerouteRequest, ValidateRequest, ValidationResponse, ZoneCreate, ZoneEventOut, ZoneOut, ZoneUpdate,
+    RerouteRequest, ValidateRequest, ValidationResponse, ZoneCreate, ZoneDefinition, ZoneEventOut, ZoneOut,
+    ZoneUpdate,
 )
 from app.core.config import settings
+from app.core.security import _limited, require_write_access, route_limiter
+from app.core.status import engine_status
 from app.db.base import get_session
 from app.db.models import RouteSetRow
 from app.routing.engine import RouteEngine, route_engine
-from app.services.zone_service import ZoneService, zone_out
+from app.services.zone_service import ZoneService, build_geometry, zone_out
 
 logger = logging.getLogger("voyageiq.api.v1")
 PORTS_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "ports.json"
@@ -46,26 +46,17 @@ def request_id_of(request: Request) -> Optional[str]:
 
 
 class RateLimiter:
-    """Per-client sliding-window limit for the expensive routing endpoints (in-process; ADR-13)."""
+    """Dependency: per-client sliding-window limit for the expensive routing endpoints (ADR-13)."""
 
-    def __init__(self):
-        self._hits = defaultdict(deque)
-        self._lock = threading.Lock()
+    def __init__(self, limiter=route_limiter):
+        self.limiter = limiter
+
+    @property
+    def _hits(self):          # kept for tests that reset the window
+        return self.limiter._hits
 
     def __call__(self, request: Request):
-        limit = settings.route_rate_limit_per_minute
-        if limit <= 0:
-            return
-        key = request.client.host if request.client else "unknown"
-        now = time.monotonic()
-        with self._lock:
-            q = self._hits[key]
-            while q and now - q[0] > 60.0:
-                q.popleft()
-            if len(q) >= limit:
-                raise ApiError(429, "RATE_LIMITED", f"Route computation is limited to {limit} requests per minute.",
-                               {"retry_after_s": int(60 - (now - q[0])) + 1})
-            q.append(now)
+        _limited(self.limiter, request, "Route computation is limited to {limit} requests per minute.")
 
 
 rate_limit = RateLimiter()
@@ -73,8 +64,14 @@ rate_limit = RateLimiter()
 
 def ensure_ready(engine: RouteEngine):
     if not (engine.spatial.is_ready and engine.graph.is_loaded):
+        if engine_status.state == "failed":
+            raise ApiError(503, "ENGINE_UNAVAILABLE",
+                           "The routing engine could not load its geographic data. The operators have been "
+                           "notified through the server logs; please try again later.",
+                           {"reason_code": engine_status.reason_code})
         raise ApiError(503, "ENGINE_NOT_READY",
-                       "The routing engine is still loading water polygons or the ocean graph. Retry shortly.")
+                       "The routing engine is still loading water polygons or the ocean graph. Retry shortly.",
+                       {"retry_after_s": 10})
 
 
 # --------------------------------------------------------------------- health
@@ -90,9 +87,22 @@ def readiness(response: Response, engine: RouteEngine = Depends(get_engine), db:
         checks["graph_nodes"] = engine.graph.graph.number_of_nodes()
         checks["graph_edges"] = engine.graph.graph.number_of_edges()
     ready = checks["water_index"] and checks["ocean_graph"] and checks["database"]
+    checks["engine_state"] = engine_status.state
+    if engine_status.reason_code:
+        checks["engine_reason_code"] = engine_status.reason_code
+    checks["route_queue_waiting"] = engine.gate.waiting
+    checks["route_computing"] = engine.gate.busy
     if not ready:
         response.status_code = 503
+        response.headers["Retry-After"] = "10"
     return {"status": "ready" if ready else "not_ready", "checks": checks, "versions": engine.versions()}
+
+
+@router.get("/live", tags=["system"])
+async def liveness():
+    """Liveness: the process is up and its event loop responds. Never touches the engine or the database,
+    so a busy or still-loading engine does not get the container restarted."""
+    return {"status": "alive", "uptime_s": round(engine_status.uptime_s, 1)}
 
 
 # ---------------------------------------------------------------------- ports
@@ -211,11 +221,22 @@ def list_zones(include_inactive: bool = True, db: Session = Depends(get_session)
     return [zone_out(r) for r in ZoneService(db).list(include_inactive=include_inactive)]
 
 
-@router.post("/constraints/exclusion-zones", response_model=ZoneOut, status_code=201, tags=["constraints"])
+@router.post("/constraints/exclusion-zones", response_model=ZoneOut, status_code=201, tags=["constraints"],
+             dependencies=[Depends(require_write_access)])
 def create_zone(body: ZoneCreate, request: Request, db: Session = Depends(get_session)):
     """Create an exclusion zone. Zones are hard constraints for all subsequent route requests while
     active and inside their validity window. User-drawn zones are not official navigational warnings."""
     return zone_out(ZoneService(db).create(body, actor_of(request), request_id_of(request)))
+
+
+@router.post("/constraints/exclusion-zones/preview", tags=["constraints"])
+def preview_zone(body: ZoneDefinition):
+    """Validate a zone definition and return its effective (buffered) GeoJSON geometry without saving it.
+
+    Public deployments use this for zones a visitor keeps in their own browser and sends with each request as
+    `constraints.inline_zones`; nothing is stored and no other user is affected."""
+    spec, geom = build_geometry(body)
+    return {"spec": spec, "geometry": geom}
 
 
 @router.get("/constraints/exclusion-zones/{zone_id}", response_model=ZoneOut, tags=["constraints"])
@@ -223,12 +244,14 @@ def get_zone(zone_id: str, db: Session = Depends(get_session)):
     return zone_out(ZoneService(db).get(zone_id))
 
 
-@router.patch("/constraints/exclusion-zones/{zone_id}", response_model=ZoneOut, tags=["constraints"])
+@router.patch("/constraints/exclusion-zones/{zone_id}", response_model=ZoneOut, tags=["constraints"],
+             dependencies=[Depends(require_write_access)])
 def update_zone(zone_id: str, body: ZoneUpdate, request: Request, db: Session = Depends(get_session)):
     return zone_out(ZoneService(db).update(zone_id, body, actor_of(request), request_id_of(request)))
 
 
-@router.delete("/constraints/exclusion-zones/{zone_id}", status_code=204, tags=["constraints"])
+@router.delete("/constraints/exclusion-zones/{zone_id}", status_code=204, tags=["constraints"],
+             dependencies=[Depends(require_write_access)])
 def delete_zone(zone_id: str, request: Request, db: Session = Depends(get_session)):
     ZoneService(db).delete(zone_id, actor_of(request), request_id_of(request))
     return Response(status_code=204)
@@ -249,7 +272,9 @@ def meta():
     return {
         "limits": {"max_waypoints": settings.max_waypoints, "max_validate_points": settings.max_validate_points,
                    "max_alternatives": 3, "refinement_levels": [1, 2, 3],
-                   "route_rate_limit_per_minute": settings.route_rate_limit_per_minute},
+                   "route_rate_limit_per_minute": settings.route_rate_limit_per_minute,
+                   "max_inline_zones": 50, "route_compute_budget_s": settings.route_compute_budget_s},
+        "write_access": settings.write_access,
         "passages": [{"id": k, "name": v.get("name", k), "supported": bool(v.get("supported", True)),
                       "bbox": v.get("bbox"), "note": v.get("note") or v.get("limitation")}
                      for k, v in CHOKEPOINTS.items()],
