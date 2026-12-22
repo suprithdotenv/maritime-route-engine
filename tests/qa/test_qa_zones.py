@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from shapely.geometry import Point, box
+from shapely.geometry import box
 
 from app.routing.constraints import (
     ConstraintError, ConstraintSet, ExclusionZone, build_zone_geometry,

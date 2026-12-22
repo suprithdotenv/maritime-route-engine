@@ -11,7 +11,7 @@ import pytest
 from shapely.geometry import box, LineString
 
 from app.geo.spatial_index import SpatialIndex
-from app.geo.geometry import geodesic_distance_km, route_total_distance_km, split_antimeridian
+from app.geo.geometry import geodesic_distance_km, split_antimeridian
 from app.routing.constraints import (
     ConstraintSet, ConstraintError, ExclusionZone, build_zone_geometry, geodesic_circle,
 )

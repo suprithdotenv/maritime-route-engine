@@ -1,7 +1,7 @@
 import math
 from typing import List, Tuple
 from pyproj import Geod
-from shapely.geometry import LineString, Polygon, MultiPolygon
+from shapely.geometry import LineString, Polygon
 
 _GEOD = Geod(ellps="WGS84")
 

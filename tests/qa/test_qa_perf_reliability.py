@@ -7,11 +7,9 @@ import statistics
 import threading
 import time
 
-import pytest
 from shapely.geometry import box
 
 from app.routing.constraints import ConstraintSet, ExclusionZone, build_zone_geometry
-from tests.qa._helpers import make_engine
 
 O, D = (-20.0, 0.0), (20.0, 0.0)
 

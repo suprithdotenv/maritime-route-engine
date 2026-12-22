@@ -1,7 +1,7 @@
 import logging
 import math
 from dataclasses import dataclass
-from typing import Tuple, List, Optional, Sequence
+from typing import Tuple, Optional, Sequence
 
 import numpy as np
 import shapely

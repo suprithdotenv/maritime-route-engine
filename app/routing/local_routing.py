@@ -7,7 +7,6 @@ from pyproj import Geod
 from shapely.strtree import STRtree
 
 from app.geo.spatial_index import spatial_index as default_spatial_index
-from app.geo.geometry import geodesic_distance_km
 
 logger = logging.getLogger(__name__)
 _GEOD = Geod(ellps="WGS84")

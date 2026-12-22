@@ -1,6 +1,6 @@
 import logging
 import math
-from typing import List, Tuple, Dict, Any, Optional
+from typing import List, Tuple, Dict, Any
 
 from app.geo.spatial_index import spatial_index as default_spatial_index
 from app.geo.geometry import geodesic_distance_km

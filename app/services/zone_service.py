@@ -1,6 +1,6 @@
 """Exclusion-zone persistence, audit events and conversion to routing constraints."""
 from datetime import datetime, timezone
-from typing import Iterable, List, Optional
+from typing import List, Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
