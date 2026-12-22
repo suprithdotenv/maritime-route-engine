@@ -134,6 +134,15 @@ export function Landing() {
   const facts = useLiveFacts();
   const [scrolled, setScrolled] = useState(false);
   const [globeFailed, setGlobeFailed] = useState(() => !webglAvailable());
+  const heroCopyRef = useRef<HTMLDivElement>(null);
+  // Width of a classic vertical scrollbar: the hero copy shifts by it so its centre line is 50vw, like the globe's.
+  const [scrollbar, setScrollbar] = useState(0);
+  useEffect(() => {
+    const read = () => setScrollbar(Math.max(0, window.innerWidth - document.documentElement.clientWidth));
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
+  }, []);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 24);
     on();
@@ -153,37 +162,36 @@ export function Landing() {
     <div className="min-h-full overflow-x-clip bg-abyss text-ink">
       <FloatingNav scrolled={scrolled} onNav={scrollTo} />
 
-      {/* Hero: the Earth is centred in the viewport; the copy is an overlay (left on wide screens, top on narrow). */}
-      <section className="relative h-[100svh] min-h-[560px] overflow-hidden bg-[radial-gradient(110%_95%_at_50%_50%,#CFE9F5_0%,#E6F4F9_42%,#FAFCFA_78%)]" aria-labelledby="hero-title">
+      {/* Hero: copy and buttons first, the Earth below them, all on the viewport centre line. */}
+      <section className="relative h-[100svh] min-h-[560px] overflow-hidden bg-[radial-gradient(120%_80%_at_50%_100%,#D3EBF6_0%,#E9F5FA_45%,#FAFCFA_80%)]" aria-labelledby="hero-title">
         {globeFailed ? (
           <GlobeFallback reason="Interactive globe unavailable (WebGL is off in this browser)." />
         ) : (
           <ErrorBoundary fallback={() => <GlobeFallback reason="The interactive globe could not start." />}>
             <Suspense fallback={null}>
-              <HeroGlobe ports={facts.majorPorts} onFailed={() => setGlobeFailed(true)} />
+              <HeroGlobe ports={facts.majorPorts} contentRef={heroCopyRef} onFailed={() => setGlobeFailed(true)} />
             </Suspense>
           </ErrorBoundary>
         )}
 
-        <div className="pointer-events-none relative z-10 flex h-full flex-col items-center px-5 pt-[clamp(84px,12svh,132px)] text-center wide:items-start wide:justify-center wide:pl-[clamp(40px,6.5vw,128px)] wide:pr-0 wide:pt-0 wide:text-left">
-          <div className="relative flex flex-col items-center wide:max-w-[min(30vw,520px)] wide:items-start">
-            {/* Soft ivory glow behind the copy only, so it stays legible over the globe without a card. */}
-            <div className="pointer-events-none absolute -inset-x-16 -inset-y-16 -z-10 rounded-[50%] bg-[radial-gradient(closest-side,rgba(250,252,250,0.95)_0%,rgba(250,252,250,0.9)_45%,rgba(250,252,250,0.55)_72%,rgba(250,252,250,0)_100%)] wide:-inset-x-36 wide:-inset-y-28" aria-hidden="true" />
-            <h1 id="hero-title" className="rise text-[min(12vw,7svh)] font-light leading-none tracking-[0.22em] text-deepsea [text-shadow:0_0_16px_rgba(250,252,250,0.95),0_0_3px_rgba(250,252,250,0.9)] [margin-right:-0.22em] sm:text-[min(8vw,8svh)] wide:text-[min(4vw,8svh,4.6rem)] wide:[margin-right:0]" style={{ animationDelay: '0.05s' }}>
+        {/* One centred column: the copy and buttons first; the Earth is placed below them (HeroGlobe measures this block). */}
+        <div className="pointer-events-none relative z-10 flex flex-col items-center px-5 pt-[clamp(80px,11svh,124px)] text-center" style={{ paddingLeft: `calc(1.25rem + ${scrollbar}px)` }}>
+          <div ref={heroCopyRef} className="flex flex-col items-center">
+            <h1 id="hero-title" className="rise text-[min(12vw,6.6svh,4.6rem)] font-light leading-none tracking-[0.22em] text-deepsea [text-shadow:0_1px_10px_rgba(250,252,250,0.9)] [margin-right:-0.22em]" style={{ animationDelay: '0.05s' }}>
               VOYAGEIQ
             </h1>
-            <span className="rise mt-[clamp(12px,2.2svh,22px)] block h-[3px] w-14 rounded-full bg-[linear-gradient(90deg,#39B8B0,#7CC9E8)]" style={{ animationDelay: '0.1s' }} aria-hidden="true" />
-            <p className="rise mt-[clamp(12px,2.2svh,22px)] text-[clamp(1.3rem,min(5.4vw,3.6svh),2rem)] font-semibold leading-[1.15] tracking-tight text-ink [text-shadow:0_0_16px_rgba(250,252,250,0.95),0_0_3px_rgba(250,252,250,0.9)] wide:text-[clamp(1.5rem,min(2.2vw,4.2svh),2.3rem)]" style={{ animationDelay: '0.14s' }}>
+            <span className="rise mt-[clamp(10px,1.8svh,18px)] block h-[3px] w-14 rounded-full bg-[linear-gradient(90deg,#39B8B0,#7CC9E8)]" style={{ animationDelay: '0.1s' }} aria-hidden="true" />
+            <p className="rise mt-[clamp(10px,1.8svh,18px)] max-w-[22ch] text-[clamp(1.3rem,min(5.4vw,3.4svh),2.15rem)] font-semibold leading-[1.15] tracking-tight text-ink [text-shadow:0_1px_10px_rgba(250,252,250,0.9)] sm:max-w-none" style={{ animationDelay: '0.14s' }}>
               Intelligent Maritime Route Planning.
             </p>
-            <p className="rise mt-3 max-w-md text-[clamp(1rem,1.3vw,1.2rem)] leading-relaxed text-[#3B5563] [text-shadow:0_0_16px_rgba(250,252,250,0.95),0_0_3px_rgba(250,252,250,0.9)]" style={{ animationDelay: '0.22s' }}>
+            <p className="rise mt-2 max-w-[30ch] text-[clamp(0.98rem,min(1.3vw,2.2svh),1.15rem)] leading-relaxed text-[#3B5563] [text-shadow:0_1px_10px_rgba(250,252,250,0.9)] sm:max-w-none" style={{ animationDelay: '0.22s' }}>
               Explore smarter routes across the world&apos;s oceans.
             </p>
-            <div className="rise pointer-events-auto mt-[clamp(18px,3.4svh,34px)] flex flex-wrap items-center justify-center gap-3 max-sm:flex-nowrap max-sm:gap-2 wide:justify-start" style={{ animationDelay: '0.3s' }}>
-              <a href={PLAN_HREF} className="group flex h-12 shrink-0 items-center gap-2 rounded-2xl bg-ocean px-6 text-[15px] max-sm:h-11 max-sm:px-4 max-sm:text-[14px] font-semibold text-white shadow-[0_14px_30px_-14px_rgba(22,78,99,0.9)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-deepsea hover:shadow-[0_18px_34px_-14px_rgba(22,78,99,0.95)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ocean">
+            <div className="rise pointer-events-auto mt-[clamp(14px,2.6svh,26px)] flex flex-nowrap items-center justify-center gap-3 max-sm:gap-2" style={{ animationDelay: '0.3s' }}>
+              <a href={PLAN_HREF} className="group flex h-12 shrink-0 items-center gap-2 rounded-2xl bg-ocean px-6 text-[15px] font-semibold text-white shadow-[0_14px_30px_-14px_rgba(22,78,99,0.9)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-deepsea hover:shadow-[0_18px_34px_-14px_rgba(22,78,99,0.95)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ocean max-sm:h-11 max-sm:px-4 max-sm:text-[14px]">
                 Explore Routes <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </a>
-              <a href="#how" onClick={scrollTo('how')} className="flex h-12 shrink-0 items-center rounded-2xl border border-deepsea/15 bg-white/85 px-6 text-[15px] max-sm:h-11 max-sm:px-4 max-sm:text-[14px] font-medium text-deepsea shadow-[0_10px_24px_-18px_rgba(23,59,80,0.6)] backdrop-blur transition-all duration-200 hover:-translate-y-0.5 hover:border-reef hover:bg-white hover:text-ocean focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ocean">
+              <a href="#how" onClick={scrollTo('how')} className="flex h-12 shrink-0 items-center rounded-2xl border border-deepsea/15 bg-white/85 px-6 text-[15px] font-medium text-deepsea shadow-[0_10px_24px_-18px_rgba(23,59,80,0.6)] backdrop-blur transition-all duration-200 hover:-translate-y-0.5 hover:border-reef hover:bg-white hover:text-ocean focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ocean max-sm:h-11 max-sm:px-4 max-sm:text-[14px]">
                 Discover VoyageIQ
               </a>
             </div>

@@ -4,8 +4,6 @@
 @import "maplibre-gl/dist/maplibre-gl.css" layer(components);
 @import "@fontsource-variable/inter";
 
-/* Wide hero layout: globe beside the copy (matches heroFrame in landing/HeroGlobe.tsx). */
-@custom-variant wide (@media (min-width: 1024px) and (min-aspect-ratio: 21/20));
 
 @theme {
   --font-sans: "Inter Variable", Inter, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;

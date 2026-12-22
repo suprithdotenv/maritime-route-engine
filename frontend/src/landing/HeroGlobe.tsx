@@ -43,20 +43,26 @@ const slice = (t: Track, a: number, b: number): Position[] => {
 
 interface Props {
   ports: { name: string; lon: number; lat: number }[];
+  /** The hero copy block; the globe is placed below it. */
+  contentRef: React.RefObject<HTMLElement | null>;
   onFailed: () => void;
 }
 
+type Frame = ReturnType<typeof heroFrame>;
+
 /**
- * Interactive hero globe: NASA Blue Marble imagery on a MapLibre globe with a daylight atmosphere. The Earth is centred
- * in the viewport at every size; the copy is an overlay (left on wide screens, top on narrow ones). The lines are real routes computed
- * by the VoyageIQ engine (see SHOWCASE.note); the moving highlights only show direction of travel and are not vessels.
+ * Interactive hero globe: NASA Blue Marble imagery on a MapLibre globe with a daylight atmosphere. The hero is one
+ * centred column: the copy and buttons first, then the Earth below them, centred on the viewport's vertical axis and
+ * filling the rest of the hero. The globe's top edge is placed under the measured bottom of the copy, so the two can
+ * never overlap. The lines are real routes computed by the VoyageIQ engine (see SHOWCASE.note); the moving
+ * highlights only show direction of travel and are not vessels.
  *
  * India is the focal point: the camera sways gently around it (never a free spin that would turn the view to an
  * empty ocean), pauses while the visitor drags or zooms, and eases back to the India view once they let go.
  */
 
 /** Resting view: India with the northern Indian Ocean below it. */
-export const INDIA_VIEW = { lng: 80, lat: 15 };
+export const INDIA_VIEW = { lng: 80, lat: 14 };
 /** Automatic sway around INDIA_VIEW: amplitude in degrees and period in ms. India stays near the globe's centre. */
 const SWAY = { lng: 16, lat: 4, periodMs: 70_000 };
 /** Idle time before the camera starts easing back, and how long the ease-in of the return takes. */
@@ -66,18 +72,27 @@ const RESUME_RAMP_MS = 3000;
 const RETURN_DEG_PER_S = 22;
 
 /**
- * Where the globe sits for a w×h hero: always centred in the viewport (the copy is an overlay and never moves it),
- * with radius R; `measure` is an on-screen edge used to fit the zoom to R.
+ * Where the globe sits for a w×h hero whose copy ends `contentBottom` px from the top: horizontally centred at 50vw,
+ * its top edge a small gap under the copy, radius R filling the remaining height (and at most ~40-46% of the width,
+ * so a phone shows the whole Earth with no overflow). When only the upper part of the Earth is on screen, the resting
+ * latitude moves south so India and the Indian Ocean stay in view.
  */
-export function heroFrame(w: number, h: number, scrollbar = 0) {
+export function heroFrame(w: number, h: number, scrollbar = 0, contentBottom = h * 0.45) {
   const vw = w + scrollbar; // the hero is the page width; a classic vertical scrollbar takes the rest of 100vw
-  const R = vw >= 1024 && vw / h >= 1.05 ? Math.min(h * 0.62, vw * 0.45) : Math.min(vw * (vw < 640 ? 0.84 : 0.7), h * 0.5);
-  // Centre at 50vw: shifting by the scrollbar width moves the camera centre half of it to the right.
+  const top = contentBottom + Math.min(40, Math.max(16, h * 0.03));
+  const avail = Math.max(140, h - top);
+  const widthShare = vw >= 1024 ? 0.4 : vw >= 640 ? 0.44 : 0.46;
   const cx = vw / 2;
-  const cy = h / 2;
-  // Fit along whichever edge is on screen (a tall globe bleeds off the top and bottom, a wide one off the sides).
-  const measure: 'left' | 'top' = cx - R >= cy - R ? 'left' : 'top';
-  return { R, cx, cy, measure, padding: { left: scrollbar, right: 0, top: 0, bottom: 0 } };
+  // Also keep the whole width of the Earth inside the page (a classic scrollbar narrows its right side).
+  const R = Math.max(60, Math.min(vw * widthShare, avail * 0.95, Math.min(cx, w - cx) - 10));
+  // Whole Earth fits: centre it in the space below the copy. Otherwise its top edge sits right under the copy.
+  const cy = Math.min(h - 8, top + Math.max(R, Math.min(avail / 2, avail - R)));
+  const visible = Math.min(1, (h - (cy - R)) / (2 * R));
+  const restLat = 14 - 22 * Math.max(0, Math.min(1, (1 - visible) / 0.5));
+  return {
+    R, cx, cy, restLat, measure: 'top' as const,
+    padding: { left: scrollbar, right: 0, top: Math.max(0, Math.round(2 * cy - h)), bottom: Math.max(0, Math.round(h - 2 * cy)) },
+  };
 }
 
 /** Width of a classic (space-taking) vertical page scrollbar; 0 for overlay scrollbars. */
@@ -85,8 +100,8 @@ const scrollbarWidth = () => Math.max(0, window.innerWidth - document.documentEl
 
 /** Distance from the globe centre to its visible edge along one ray (a point is on the globe when it round-trips). */
 function edgeDistance(map: maplibregl.Map, f: ReturnType<typeof heroFrame>): number {
-  const max = f.measure === 'left' ? f.cx : f.cy;
-  const at = (d: number): [number, number] => (f.measure === 'left' ? [f.cx - d, f.cy] : [f.cx, f.cy - d]);
+  const max = f.cy;
+  const at = (d: number): [number, number] => [f.cx, f.cy - d];
   const onGlobe = (d: number) => {
     const [x, y] = at(d);
     const p = map.project(map.unproject([x, y]));
@@ -120,13 +135,26 @@ function fitHero(map: maplibregl.Map, frame: ReturnType<typeof heroFrame>): numb
   return (lo + hi) / 2;
 }
 
+/** Bottom of `elm` in `host` coordinates (layout offsets, so entrance-animation transforms do not count). */
+function bottomWithin(elm: HTMLElement, host: HTMLElement): number {
+  let y = elm.offsetHeight;
+  let n: HTMLElement | null = elm;
+  while (n && n !== host) {
+    y += n.offsetTop;
+    n = n.offsetParent as HTMLElement | null;
+  }
+  return y;
+}
+
 /** Shortest signed longitude difference b − a in degrees. */
 const dLng = (a: number, b: number) => ((((b - a) % 360) + 540) % 360) - 180;
 
-export default function HeroGlobe({ ports, onFailed }: Props) {
+export default function HeroGlobe({ ports, contentRef, onFailed }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const restZoom = useRef(2);
+  const restLat = useRef(INDIA_VIEW.lat);
+  const [frame, setFrame] = useState<Frame | null>(null);
   const [loaded, setLoaded] = useState(false);
   const failed = useRef(onFailed);
   useEffect(() => {
@@ -135,17 +163,21 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
 
   useEffect(() => {
     if (!el.current) return;
+    const measureFrame = (host: HTMLElement) => {
+      const content = contentRef.current;
+      return heroFrame(host.clientWidth, host.clientHeight, scrollbarWidth(), content ? bottomWithin(content, host) : undefined);
+    };
     let map: maplibregl.Map;
     try {
       const style = buildStyle('imagery', 'globe');
       // Brighter, slightly warmer daylight for the hero.
       style.sky = { ...style.sky, 'atmosphere-blend': 1 };
       const host = el.current.parentElement!;
-      const f = heroFrame(host.clientWidth, host.clientHeight, scrollbarWidth());
+      const f = measureFrame(host);
       map = new maplibregl.Map({
         container: el.current,
         style,
-        center: [INDIA_VIEW.lng, INDIA_VIEW.lat],
+        center: [INDIA_VIEW.lng, f.restLat],
         zoom: 2,
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         minZoom: 0.4,
@@ -158,8 +190,11 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
       });
       // The globe projection is only active once the style has loaded; measure then.
       map.once('style.load', () => {
-        restZoom.current = fitHero(map, f);
-        map.jumpTo({ zoom: restZoom.current });
+        const fresh = measureFrame(host);
+        restZoom.current = fitHero(map, fresh);
+        restLat.current = fresh.restLat;
+        map.jumpTo({ zoom: restZoom.current, center: [INDIA_VIEW.lng, fresh.restLat] });
+        setFrame(fresh);
       });
     } catch {
       failed.current();
@@ -248,7 +283,7 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
         if (idle < RESUME_AFTER_MS) return;
         const ramp = Math.min(1, (idle - RESUME_AFTER_MS) / RESUME_RAMP_MS);
         phase += (dt / SWAY.periodMs) * 2 * Math.PI * ramp;
-        const target = { lng: INDIA_VIEW.lng + SWAY.lng * Math.sin(phase), lat: INDIA_VIEW.lat + SWAY.lat * Math.sin(phase * 0.6 + 0.8) };
+        const target = { lng: INDIA_VIEW.lng + SWAY.lng * Math.sin(phase), lat: restLat.current + SWAY.lat * Math.sin(phase * 0.6 + 0.8) };
         // Damped approach, capped at RETURN_DEG_PER_S so a long way back (e.g. from the Pacific) is a slow glide.
         const k = 0.05 * ramp * ramp; // per ~33 ms frame: about a 0.7 s time constant once fully resumed
         const cap = (RETURN_DEG_PER_S * dt) / 1000;
@@ -294,15 +329,21 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
       resizeTimer = window.setTimeout(() => {
         const host = container.parentElement;
         if (!host) return;
-        const f = heroFrame(host.clientWidth, host.clientHeight, scrollbarWidth());
-          map.resize();
+        const f = measureFrame(host);
+        map.resize();
         const from = map.getZoom();
+        const fromCenter = map.getCenter();
         restZoom.current = fitHero(map, f);
-        map.jumpTo({ zoom: from });
+        restLat.current = f.restLat;
+        setFrame(f);
+        map.jumpTo({ zoom: from, center: fromCenter });
         map.easeTo({ zoom: restZoom.current, duration: prefersReducedMotion() ? 0 : 400 });
       }, 150);
     };
     window.addEventListener('resize', onResize);
+    // The copy's height changes when web fonts load or text wraps differently: refit the globe under it.
+    const ro = new ResizeObserver(onResize);
+    if (contentRef.current) ro.observe(contentRef.current);
 
     return () => {
       running = false;
@@ -311,6 +352,7 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('mouseup', up);
       io.disconnect();
+      ro.disconnect();
       map.remove();
       mapRef.current = null;
     };
@@ -328,11 +370,24 @@ export default function HeroGlobe({ ports, onFailed }: Props) {
   }, [ports, loaded]);
 
   return (
-    <div
+    <>
+      {/* Soft atmospheric glow around the Earth, centred on it. */}
+      {frame && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute rounded-full transition-opacity duration-1000 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+          style={{
+            left: frame.cx - frame.R * 1.32, top: frame.cy - frame.R * 1.32, width: frame.R * 2.64, height: frame.R * 2.64,
+            background: 'radial-gradient(closest-side, rgba(124,201,232,0.42) 62%, rgba(124,201,232,0.16) 80%, rgba(124,201,232,0) 100%)',
+          }}
+        />
+      )}
+      <div
       ref={el}
       className={`absolute inset-0 transition-opacity duration-1000 ${loaded ? 'opacity-100' : 'opacity-0'}`}
       role="img"
       aria-label="Interactive globe showing major ports and example routes computed by VoyageIQ. Drag to rotate; use two fingers on touch screens, or Ctrl and scroll, to zoom."
-    />
+      />
+    </>
   );
 }
