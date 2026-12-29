@@ -20,7 +20,7 @@ certifi==2026.11.20
     #   pyproj
 click==8.5.1
     # via uvicorn
-fastapi==0.168.4
+fastapi==0.168.5
     # via -r requirements.in
 geopandas==1.2.1
     # via -r requirements.in
@@ -94,13 +94,11 @@ starlette==1.11.2
 typing-extensions==4.16.0
     # via
     #   alembic
-    #   anyio
     #   fastapi
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
     #   sqlalchemy
-    #   starlette
     #   typing-inspection
 typing-inspection==0.4.5
     # via
@@ -108,7 +106,7 @@ typing-inspection==0.4.5
     #   pydantic
 tzdata==2026.6
     # via python-dateutil
-uvicorn==0.58.0
+uvicorn[standard]==0.58.0
     # via -r requirements.in
 uvloop==0.24.0
     # via uvicorn
