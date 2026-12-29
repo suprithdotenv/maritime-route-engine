@@ -1,5 +1,5 @@
 # Runtime dependencies (top level). Locked versions: requirements.txt (uv pip compile requirements.in -o requirements.txt)
-fastapi>=0.115.0
+fastapi>=0.168.5
 uvicorn[standard]>=0.30.0
 pydantic>=2.8.0
 shapely>=2.0.0
