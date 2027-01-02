@@ -63,3 +63,16 @@ def test_provider_failure_marks_error_after_retries():
     assert calls["n"] == 2
     assert vals["summary"]["wave_height"]["coverage"] == 0.0
     assert all(v["quality"] == "error" and v["value"] is None for v in vals["values"])
+
+
+def test_gusts_and_visibility_are_fetched_from_the_forecast_api():
+    def handler(request: httpx.Request):
+        assert "wind_gusts_10m,visibility" == request.url.params["hourly"]
+        return httpx.Response(200, json={"hourly": {"time": _hours(24), "wind_gusts_10m": [14.2] * 24,
+                                                    "visibility": [None] * 24}})
+
+    p = OpenMeteoProvider(mode="non_commercial", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    vals = p.fetch(sample_route([(0, 0), (0.1, 0)], T0, 12)[:1], ["wind_gusts_10m", "visibility"])
+    got = {v.variable: v for v in vals}
+    assert got["wind_gusts_10m"].value == 14.2 and got["wind_gusts_10m"].units == "m/s"
+    assert got["visibility"].value is None and got["visibility"].quality == "missing"

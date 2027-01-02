@@ -38,6 +38,8 @@ _MAP = {
     "current_direction": ("marine", "ocean_current_direction", 1.0),
     "wind_speed_10m": ("forecast", "wind_speed_10m", 1.0),             # requested in m/s
     "wind_direction_10m": ("forecast", "wind_direction_10m", 1.0),
+    "wind_gusts_10m": ("forecast", "wind_gusts_10m", 1.0),             # follows wind_speed_unit (m/s)
+    "visibility": ("forecast", "visibility", 1.0),
 }
 _HOSTS = {
     "non_commercial": {"marine": "https://marine-api.open-meteo.com/v1/marine",
