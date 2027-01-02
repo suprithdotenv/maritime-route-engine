@@ -15,7 +15,7 @@ const GROUPS: { title: string; note?: string; fields: { key: NumKey; label: stri
     title: 'Dimensions',
     fields: [
       { key: 'dwtT', label: 'Deadweight, t', min: 1, max: 700_000 }, { key: 'lengthM', label: 'Length, m', min: 5, max: 500 },
-      { key: 'beamM', label: 'Beam, m', min: 1, max: 100 }, { key: 'designDraftM', label: 'Design draft, m', min: 0.5, max: 35, hint: 'Used to rule out shallow passages' },
+      { key: 'beamM', label: 'Beam, m', min: 1, max: 100 }, { key: 'designDraftM', label: 'Design draft, m', min: 0.5, max: 35, hint: 'Not checked against canal or depth limits' },
     ],
   },
   {

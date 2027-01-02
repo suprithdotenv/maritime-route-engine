@@ -185,7 +185,8 @@ export function PageHead({ title, children }: { title: string; children?: React.
 
 /** Scrolling page with readable width, for everything that is not map-led. */
 export const PageBody = ({ children, width = 'max-w-5xl' }: { children: React.ReactNode; width?: string }) => (
-  <div className="scrollbar-thin h-full overflow-y-auto"><div className={`mx-auto ${width} px-4 py-6 sm:px-6`}>{children}</div></div>
+  // relative: sr-only labels are absolutely positioned and would otherwise stretch the document below the app
+  <div className="scrollbar-thin relative h-full overflow-y-auto"><div className={`mx-auto ${width} px-4 py-6 sm:px-6`}>{children}</div></div>
 );
 
 // ---------------------------------------------------------------- forms
