@@ -96,29 +96,33 @@ jobs:
           for v in HOST KEY KNOWN DOMAIN; do
             if [ -z "${!v}" ]; then echo "::error::Missing deployment secret/variable: $v (see docs/DEPLOYMENT.md)"; exit 1; fi
           done
-      - name: Deploy over SSH
-        id: deploy
+      - name: Record the running release
+        id: previous
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           SSH_USER: ${{ secrets.DEPLOY_USER }}
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          TAG: ${{ needs.publish.outputs.tag }}
-          OWNER: ${{ github.repository_owner }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
           printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
           remote() { ssh -i ~/.ssh/id_deploy "${SSH_USER:-deploy}@$HOST" "$@"; }
-          # Remember what is running now, for the rollback step.
-          prev=$(remote "docker inspect --format '{{.Config.Image}}' voyageiq-backend-1 voyageiq-frontend-1 2>/dev/null || true")
-          echo "prev_api=$(echo "$prev" | sed -n 1p)" >> "$GITHUB_OUTPUT"
-          echo "prev_web=$(echo "$prev" | sed -n 2p)" >> "$GITHUB_OUTPUT"
-          # Empty on the first release that has these services.
-          for s in platform ml; do
-            echo "prev_$s=$(remote "docker inspect --format '{{.Config.Image}}' voyageiq-$s-1 2>/dev/null || true")" >> "$GITHUB_OUTPUT"
+          image() { remote "docker inspect --format '{{.Config.Image}}' voyageiq-$1-1 2>/dev/null || true"; }
+          # Empty when a service does not exist yet, as on a first release.
+          for p in api:backend web:frontend platform:platform ml:ml; do
+            echo "${p%%:*}=$(image "${p##*:}")" >> "$GITHUB_OUTPUT"
           done
-          echo "prev_sha=$(remote 'cd /opt/voyageiq && git rev-parse HEAD')" >> "$GITHUB_OUTPUT"
+          echo "sha=$(remote 'cd /opt/voyageiq && git rev-parse HEAD')" >> "$GITHUB_OUTPUT"
+      - name: Deploy over SSH
+        id: deploy
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          SSH_USER: ${{ secrets.DEPLOY_USER }}
+          TAG: ${{ needs.publish.outputs.tag }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          remote() { ssh -i ~/.ssh/id_deploy "${SSH_USER:-deploy}@$HOST" "$@"; }
           remote "cd /opt/voyageiq && export VOYAGEIQ_API_IMAGE=ghcr.io/$OWNER/voyageiq-api:$TAG VOYAGEIQ_WEB_IMAGE=ghcr.io/$OWNER/voyageiq-web:$TAG \
                VOYAGEIQ_PLATFORM_IMAGE=ghcr.io/$OWNER/voyageiq-platform:$TAG VOYAGEIQ_ML_IMAGE=ghcr.io/$OWNER/voyageiq-ml:$TAG && \
              git fetch --quiet origin && git checkout --quiet $GITHUB_SHA && \
@@ -135,20 +139,29 @@ jobs:
           curl -fsS -X POST "https://$DOMAIN/api/v1/routes/candidates" -H 'Content-Type: application/json' \
             -d '{"origin":{"lon":32.31,"lat":31.26},"destination":{"lon":32.55,"lat":29.92},"max_alternatives":1,"persist":false}' \
             | grep -q '"status":"ok"'
+          curl -fsS "https://$DOMAIN/api/platform/v1/health" | tee /dev/stderr | grep -q '"mlService":"UP"'
       - name: Roll back to the previous release
-        if: failure() && steps.deploy.outcome == 'success' && steps.deploy.outputs.prev_api != ''
+        if: failure() && steps.previous.outputs.api != '' && steps.deploy.outcome != 'skipped'
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           SSH_USER: ${{ secrets.DEPLOY_USER }}
-          PREV_API: ${{ steps.deploy.outputs.prev_api }}
-          PREV_WEB: ${{ steps.deploy.outputs.prev_web }}
-          PREV_PLATFORM: ${{ steps.deploy.outputs.prev_platform }}
-          PREV_ML: ${{ steps.deploy.outputs.prev_ml }}
-          PREV_SHA: ${{ steps.deploy.outputs.prev_sha }}
+          PREV_API: ${{ steps.previous.outputs.api }}
+          PREV_WEB: ${{ steps.previous.outputs.web }}
+          PREV_PLATFORM: ${{ steps.previous.outputs.platform }}
+          PREV_ML: ${{ steps.previous.outputs.ml }}
+          TAG: ${{ needs.publish.outputs.tag }}
+          OWNER: ${{ github.repository_owner }}
+          PREV_SHA: ${{ steps.previous.outputs.sha }}
         run: |
+          for v in PREV_PLATFORM PREV_ML; do
+            # Without this, Compose would fall back to :latest, which a v* tag has just moved to the failed release.
+            if [ -z "${!v}" ]; then echo "::warning::$v is unknown; that service stays on this release"; fi
+          done
+          PREV_PLATFORM=${PREV_PLATFORM:-ghcr.io/$OWNER/voyageiq-platform:$TAG}
+          PREV_ML=${PREV_ML:-ghcr.io/$OWNER/voyageiq-ml:$TAG}
           ssh -i ~/.ssh/id_deploy "${SSH_USER:-deploy}@$HOST" \
             "cd /opt/voyageiq && git checkout --quiet $PREV_SHA && \
              export VOYAGEIQ_API_IMAGE=$PREV_API VOYAGEIQ_WEB_IMAGE=$PREV_WEB \
                VOYAGEIQ_PLATFORM_IMAGE=$PREV_PLATFORM VOYAGEIQ_ML_IMAGE=$PREV_ML && \
              docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans"
-          echo "::error::Deployment failed its smoke test and was rolled back to $PREV_API"
+          echo "::error::Deployment failed and was rolled back to $PREV_API"
