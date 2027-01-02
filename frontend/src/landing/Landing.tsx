@@ -479,7 +479,7 @@ export function Landing() {
           <p className="mx-auto max-w-7xl px-5 py-5 text-[11px] leading-relaxed text-faint sm:px-8">
             Ports: NGA World Port Index (public domain), Wikidata (CC0) · Map data © OpenStreetMap contributors, © OpenMapTiles, served by
             OpenFreeMap · Relief: Natural Earth · Imagery: NASA GIBS Blue Marble; Esri, Maxar, Earthstar Geographics · Elevation: Terrain Tiles
-            (AWS Open Data). The Panama Canal is not modelled.
+            (AWS Open Data). Panama Canal lock times, size limits and tolls are not modelled.
           </p>
         </div>
       </footer>

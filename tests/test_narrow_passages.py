@@ -84,18 +84,11 @@ def test_strait_of_gibraltar_navigation():
     assert val["is_valid"] is True
 
 
-def test_panama_canal_limitation_reported():
-    """Verify that routing across Americas detects and reports Panama Canal dataset limitation."""
-    # Caribbean to Pacific
-    origin = (-75.0, 15.0)         # Caribbean Sea
-    destination = (-110.0, 20.0)   # Pacific Ocean
+def test_panama_canal_transit():
+    """Caribbean to Pacific goes through the canal channel instead of round South America."""
+    res = routing_service.calculate_route(origin=(-75.0, 15.0), destination=(-110.0, 20.0), refinement_level=1)
 
-    res = routing_service.calculate_route(
-        origin=origin,
-        destination=destination,
-        refinement_level=1
-    )
-
-    # Must contain warning regarding Panama Canal limitation
-    has_panama_warning = any("Panama Canal" in w for w in res["warnings"])
-    assert has_panama_warning is True
+    assert res["route_found"] is True
+    assert any("Panama" in chk for chk in res["traversed_chokepoints"])
+    assert 4000.0 < res["total_distance_km"] < 6500.0
+    assert route_validator.validate_route(res["coordinates"])["is_valid"] is True

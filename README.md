@@ -36,8 +36,7 @@ Dover) a route uses.
 - **API:** versioned REST API (`/api/v1`) with consistent error envelopes, request ids, rate limits and
   liveness/readiness endpoints — see [docs/API.md](docs/API.md).
 
-Known limitations: the Panama Canal is not modelled (Pacific↔Caribbean routes go round South America and are
-flagged); inner harbours behind channels narrower than ~200 m (e.g. central Stockholm) cannot be connected —
+Known limitations: the Panama Canal is routed by distance only (no lock times, size limits, booking or tolls); inner harbours behind channels narrower than ~200 m (e.g. central Stockholm) cannot be connected —
 place the point further out. Full list in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#limitations).
 
 ## Measured performance

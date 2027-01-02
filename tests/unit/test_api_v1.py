@@ -224,4 +224,4 @@ def test_voyage_approval_workflow_and_revalidation(client):
 def test_meta(client):
     m = client.get("/api/v1/meta").json()
     assert m["limits"]["max_waypoints"] == 10
-    assert any(p["id"] == "panama_canal" and not p["supported"] for p in m["passages"])
+    assert any(p["id"] == "panama_canal" and p["supported"] for p in m["passages"])

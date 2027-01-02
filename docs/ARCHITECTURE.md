@@ -89,8 +89,9 @@ navigate a vessel.
   but does not change the route).
 - No traffic separation schemes, pilotage, ports' approach channels, canal transit rules, convoys or
   bookings; no piracy, sanctions or ECA zones except those a user draws.
-- The Panama Canal is not in the ocean dataset; Pacific↔Caribbean routes go round South America and carry a
-  warning. Other canals and narrow straits are usable only where the OSM water polygons connect them
+- The Panama Canal is routed through a channel built from the OSM centreline
+  ([details](PANAMA_CANAL_ROUTING_INVESTIGATION.md)); lock transit time, vessel size limits, booking and tolls are not
+  modelled. Other canals and narrow straits are usable only where the OSM water polygons connect them
   (the Bosporus and Dardanelles do; tested Istanbul→Odesa).
 - Harbours behind channels narrower than the finest raster step (~0.004°, roughly 200–450 m) cannot be
   connected (`PORT_NOT_CONNECTABLE`), e.g. central Stockholm; move the point to the outer archipelago.

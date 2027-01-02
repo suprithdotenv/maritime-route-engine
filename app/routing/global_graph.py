@@ -14,6 +14,7 @@ from shapely.geometry import Point, MultiLineString
 from shapely.strtree import STRtree
 
 from app.core.config import settings
+from app.geo import inland_waterways
 from app.geo.artifacts import ArtifactError, load_manifest, verify_file
 from app.geo.spatial_index import spatial_index as default_spatial_index
 from app.geo.geometry import geodesic_distance_km, geodesic_lines
@@ -22,7 +23,8 @@ from app.routing.corridor_repair import repair_edge
 
 logger = logging.getLogger(__name__)
 
-GRAPH_ALGORITHM_VERSION = "global-graph/2.1.1"  # 2.0: antimeridian, passage tags, manifest; 2.1: exact corridor repair
+GRAPH_ALGORITHM_VERSION = "global-graph/2.2.0"  # 2.0: antimeridian, passage tags, manifest; 2.1: exact corridor repair;
+#                                                 2.2: inland waterway channels (Panama Canal) in the water geometry
 
 
 def _registry_hash(registry: Dict[str, Any]) -> str:
@@ -101,6 +103,9 @@ class GlobalRoutingGraph:
             "lat_range": list(self.lat_range),
             "passage_registry_hash": _registry_hash(self.passages),
             "dataset_fingerprint": self.dataset_fingerprint(),
+            # Channel polygons added to the water geometry (only when the index includes them).
+            "inland_waterways": inland_waterways.content_hash()
+            if getattr(self.spatial, "include_inland_waterways", False) else "none",
         }
 
     # ----------------------------------------------------------- load/build

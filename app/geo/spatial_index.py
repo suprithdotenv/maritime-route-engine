@@ -20,6 +20,7 @@ from app.geo.geometry import (
 )
 from app.core.concurrency import ComputeBudget
 from app.core.config import settings
+from app.geo import inland_waterways
 
 logger = logging.getLogger(__name__)
 
@@ -51,10 +52,19 @@ class SpatialIndex:
     Water polygons are the osmdata *split* product: pieces overlap slightly at tile seams, so
     point tests use "intersects any candidate" and exact segment tests use the union of the
     candidates (a segment crossing a seam is not inside any single piece).
+
+    When the polygons come from the loader (the real dataset), the navigable inland channels of
+    `app.geo.inland_waterways` (e.g. the Panama Canal, absent from the coastline product) are appended,
+    so every water query sees them. Indexes built from explicit geometries (tests, tooling) get them
+    only with `include_inland_waterways=True`.
     """
 
-    def __init__(self, loader=data_loader, geometries: Optional[Sequence] = None):
+    def __init__(self, loader=data_loader, geometries: Optional[Sequence] = None,
+                 include_inland_waterways: Optional[bool] = None):
         self.loader = loader
+        self.include_inland_waterways = (geometries is None) if include_inland_waterways is None \
+            else include_inland_waterways
+        self.inland_waterway_count = 0
         self._tree: Optional[STRtree] = None
         self.memory_resets = 0
         self._geometries: Optional[np.ndarray] = (
@@ -62,9 +72,9 @@ class SpatialIndex:
         )
 
     @classmethod
-    def from_geometries(cls, geometries: Sequence) -> "SpatialIndex":
+    def from_geometries(cls, geometries: Sequence, include_inland_waterways: bool = False) -> "SpatialIndex":
         """Build an index over an explicit set of water polygons (used by tests and tooling)."""
-        idx = cls(loader=None, geometries=geometries)
+        idx = cls(loader=None, geometries=geometries, include_inland_waterways=include_inland_waterways)
         idx.initialize()
         return idx
 
@@ -75,6 +85,12 @@ class SpatialIndex:
             return
         if self._geometries is None:
             self._geometries = np.asarray(self.loader.geometries, dtype=object)
+        if self.include_inland_waterways:
+            extra = inland_waterways.channel_polygons()
+            if extra:
+                self._geometries = np.concatenate([self._geometries, np.asarray(extra, dtype=object)])
+                self.inland_waterway_count = len(extra)
+                logger.info(f"Added {len(extra)} inland waterway channel polygon(s) to the water polygons.")
         geoms = self._geometries
         logger.info(f"Building STRtree over {len(geoms)} water polygons...")
         if PREPARE_GEOMETRIES:

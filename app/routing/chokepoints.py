@@ -1,5 +1,37 @@
 from typing import List, Tuple, Dict, Any
 
+from app.geo import inland_waterways
+
+PANAMA_UNAVAILABLE = (
+    "The Panama Canal centreline (app/data/inland_waterways.json) is unavailable. The coastline water polygons "
+    "alone do not contain the canal's freshwater summit level (Gatún Lake / Culebra Cut / lock chambers), so "
+    "Atlantic–Pacific routes must go around South America."
+)
+
+
+def _panama_canal() -> Dict[str, Any]:
+    """Panama Canal passage. Its corridor is the OSM navigation centreline (Balboa approach channel → Miraflores
+    → Pedro Miguel → Culebra Cut → Gatún Lake → Gatún Locks → Limón Bay), which the SpatialIndex also adds as a
+    channel polygon, because the coastline water polygons contain neither the lake nor the locks
+    (docs/PANAMA_CANAL_ROUTING_INVESTIGATION.md). Without the centreline file the passage is unsupported."""
+    corridor = inland_waterways.corridor("panama_canal")
+    entry: Dict[str, Any] = {
+        "name": "Panama Canal",
+        "description": "Lock canal connecting the Pacific Ocean (Balboa) and the Caribbean Sea (Colón) through "
+                       "Miraflores, Pedro Miguel and Gatún Locks",
+        "supported": bool(corridor),
+        "corridor": corridor,
+    }
+    if corridor:
+        xs, ys = [p[0] for p in corridor], [p[1] for p in corridor]
+        entry["bbox"] = tuple(round(v, 4) for v in (min(xs) - 0.02, min(ys) - 0.02, max(xs) + 0.02, max(ys) + 0.02))
+        entry["note"] = ("Distance-based transit through the lock canal. Lock transit time, vessel size limits "
+                         "(Panamax / Neopanamax), booking slots and tolls are not modelled.")
+    else:
+        entry["bbox"] = (-80.1, 8.8, -79.5, 9.4)
+        entry["limitation"] = PANAMA_UNAVAILABLE
+    return entry
+
 CHOKEPOINTS: Dict[str, Dict[str, Any]] = {
     "suez_canal": {
         "name": "Suez Canal & Red Sea Corridor",
@@ -108,18 +140,7 @@ CHOKEPOINTS: Dict[str, Dict[str, Any]] = {
             (2.50, 51.80),        # Southern North Sea
         ]
     },
-    "panama_canal": {
-        "name": "Panama Canal",
-        "description": "Canal connecting Pacific Ocean and Caribbean Sea",
-        "bbox": (-80.1, 8.8, -79.5, 9.4),
-        "supported": False,
-        "limitation": (
-            "The geographic dataset contains ocean polygons and does not resolve freshwater "
-            "inland lock systems (Gatun Lake / Culebra Cut). A continuous navigable water polygon "
-            "between Caribbean Sea and Pacific Ocean is not present in the dataset."
-        ),
-        "corridor": []
-    }
+    "panama_canal": _panama_canal(),
 }
 
 
@@ -139,6 +160,8 @@ def check_for_chokepoint_limitation(origin: Tuple[float, float], destination: Tu
     For example, routing between Atlantic/Caribbean and Pacific through Central America.
     """
     warnings = []
+    if CHOKEPOINTS["panama_canal"]["supported"]:
+        return warnings
     lon1, lat1 = origin
     lon2, lat2 = destination
 
@@ -150,9 +173,9 @@ def check_for_chokepoint_limitation(origin: Tuple[float, float], destination: Tu
 
     if (is_p1_atlantic and is_p2_pacific) or (is_p2_atlantic and is_p1_pacific):
         warnings.append(
-            "Notice: Direct transit through Panama Canal is not supported by the ocean polygon dataset "
-            "because freshwater inland locks/lakes are not resolved. Routes between Atlantic and Pacific "
-            "must navigate around South America (Strait of Magellan / Cape Horn) or alternative oceanic corridors."
+            "Notice: Panama Canal transit is unavailable because its centreline data could not be loaded. "
+            "Routes between Atlantic and Pacific must navigate around South America (Strait of Magellan / "
+            "Cape Horn)."
         )
 
     return warnings
