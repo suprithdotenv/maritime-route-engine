@@ -60,11 +60,13 @@ def evaluate(current: State, plan: State, previous: State | None, limit: float |
                                f"Forecast waves ahead reach {current.wave_m:.1f} m. The vessel limit is {limit:.1f} m."))
         elif current.wave_m is not None and wave is not None and current.wave_m - wave >= WAVE_RISE_M:
             out.append(Finding("WEATHER", "WARNING", "Sea state has worsened",
-                               f"Forecast waves ahead reach {current.wave_m:.1f} m, up from {wave:.1f} m."))
+                               f"Forecast waves ahead reach {current.wave_m:.1f} m. The earlier forecast had "
+                               f"{wave:.1f} m."))
         elif current.wind_ms is not None and current.wind_ms >= GALE_MS and wind is not None \
                 and current.wind_ms - wind >= WIND_RISE_MS:
             out.append(Finding("WEATHER", "WARNING", "Gale force wind ahead",
-                               f"Forecast wind ahead reaches {current.wind_ms:.0f} m/s, up from {wind:.0f} m/s."))
+                               f"Forecast wind ahead reaches {current.wind_ms:.0f} m/s. The earlier "
+                               f"forecast had {wind:.0f} m/s."))
     elif plan.wave_m is not None or plan.wind_ms is not None:
         out.append(Finding("DATA", "WARNING", "Forecast no longer available",
                            "The plan used a weather forecast, but none could be obtained for the remaining route."))

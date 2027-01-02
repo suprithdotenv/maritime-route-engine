@@ -13,6 +13,7 @@ from .voyages import EDITABLE, owned_voyage, require
 
 router = APIRouter(prefix="/voyages")
 LIMITATIONS = [
+    "The vessel's draft, beam and height are not checked against canal, strait or water depth limits.",
     "Decision support only. The master decides and remains responsible for the route.",
     "Arrival times assume a constant speed, without canal waiting time, port stays or weather routing.",
     "Security levels are this platform's own planning scale on approximate areas, not official advisories."]
@@ -35,7 +36,8 @@ def build(voyage_id: str, inputs: dict, priorities: dict, found: dict, evaluatio
             "segments": r["segments"], "warnings": _unique(c.get("warnings"), r["warnings"])})
     warnings = _unique(found.get("warnings"), evaluation["warnings"])
     if found.get("fewer_alternatives_reason"):
-        warnings.append(found["fewer_alternatives_reason"])
+        n = len(candidates)
+        warnings.append("Only one route was found." if n == 1 else f"Only {n} clearly different routes were found.")
     if parse(inputs["departureTime"]) < at - timedelta(hours=1):
         warnings.append("The departure time is in the past. Arrival times are calculated from it.")
     routing = source("ROUTING", "VoyageIQ route engine", "LIVE", at, None,
