@@ -1,0 +1,369 @@
+{
+ "reviewedAt": "2027-01-02T00:00:00.000Z",
+ "note": "Curated reference areas. Levels are this platform's own planning scale (0 none recorded, 1 low, 2 moderate, 3 high, 4 avoid unless specifically assessed), not ratings issued by the named organisations. Polygons are rough outlines, not official limits.",
+ "areas": [
+  {
+   "id": "southern-red-sea",
+   "name": "Southern Red Sea and Bab-el-Mandeb",
+   "level": 3,
+   "category": "ARMED_ATTACK",
+   "summary": "Area with a history of attacks on merchant shipping and regional conflict around the strait.",
+   "guidance": "Assess the transit specifically, register with the regional reporting centres and review routing alternatives. Reference information only: verify with current advisories, the flag State, the company security officer and war-risk insurers before the voyage.",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       41.0,
+       18.0
+      ],
+      [
+       39.0,
+       18.0
+      ],
+      [
+       41.8,
+       13.6
+      ],
+      [
+       42.9,
+       12.0
+      ],
+      [
+       44.2,
+       11.9
+      ],
+      [
+       44.2,
+       13.0
+      ],
+      [
+       43.2,
+       15.0
+      ],
+      [
+       42.6,
+       16.6
+      ],
+      [
+       41.0,
+       18.0
+      ]
+     ]
+    ]
+   },
+   "source": "UKMTO / JMIC",
+   "sourceUrl": "https://www.ukmto.org/"
+  },
+  {
+   "id": "gulf-of-aden",
+   "name": "Gulf of Aden",
+   "level": 2,
+   "category": "PIRACY",
+   "summary": "Historic piracy area between Yemen and Somalia, covered by an internationally recommended transit corridor.",
+   "guidance": "Apply current best management practices, report to UKMTO and consider the recommended transit corridor. Reference information only: verify with current advisories, the flag State, the company security officer and war-risk insurers before the voyage.",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       44.2,
+       11.0
+      ],
+      [
+       44.2,
+       13.0
+      ],
+      [
+       48.0,
+       14.3
+      ],
+      [
+       52.5,
+       16.0
+      ],
+      [
+       53.5,
+       15.0
+      ],
+      [
+       53.5,
+       11.5
+      ],
+      [
+       51.0,
+       11.5
+      ],
+      [
+       47.0,
+       10.7
+      ],
+      [
+       44.2,
+       11.0
+      ]
+     ]
+    ]
+   },
+   "source": "UKMTO / JMIC",
+   "sourceUrl": "https://www.ukmto.org/"
+  },
+  {
+   "id": "hormuz-gulf-of-oman",
+   "name": "Strait of Hormuz and Gulf of Oman",
+   "level": 3,
+   "category": "REGIONAL_TENSION",
+   "summary": "Confined, strategically sensitive waters with a history of vessel seizures and interference with shipping.",
+   "guidance": "Assess the transit specifically, follow flag State guidance and keep clear of territorial limits where possible. Reference information only: verify with current advisories, the flag State, the company security officer and war-risk insurers before the voyage.",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       54.5,
+       25.2
+      ],
+      [
+       55.5,
+       26.9
+      ],
+      [
+       57.2,
+       27.2
+      ],
+      [
+       59.0,
+       25.6
+      ],
+      [
+       61.5,
+       25.2
+      ],
+      [
+       61.0,
+       23.5
+      ],
+      [
+       59.0,
+       22.8
+      ],
+      [
+       56.8,
+       24.3
+      ],
+      [
+       56.4,
+       26.0
+      ],
+      [
+       54.5,
+       25.2
+      ]
+     ]
+    ]
+   },
+   "source": "JMIC / Joint War Committee listed areas",
+   "sourceUrl": "https://www.lmalloyds.com/"
+  },
+  {
+   "id": "gulf-of-guinea",
+   "name": "Gulf of Guinea",
+   "level": 2,
+   "category": "PIRACY",
+   "summary": "Area with a history of piracy, armed robbery and kidnapping of crew.",
+   "guidance": "Harden the vessel, minimise waiting time offshore and report to the regional reporting centre. Reference information only: verify with current advisories, the flag State, the company security officer and war-risk insurers before the voyage.",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -3.0,
+       5.0
+      ],
+      [
+       -3.0,
+       0.0
+      ],
+      [
+       9.3,
+       -1.5
+      ],
+      [
+       9.5,
+       3.5
+      ],
+      [
+       8.0,
+       4.4
+      ],
+      [
+       5.0,
+       5.4
+      ],
+      [
+       3.0,
+       6.3
+      ],
+      [
+       1.0,
+       5.8
+      ],
+      [
+       -3.0,
+       5.0
+      ]
+     ]
+    ]
+   },
+   "source": "IMB Piracy Reporting Centre",
+   "sourceUrl": "https://icc-ccs.org/"
+  },
+  {
+   "id": "singapore-strait",
+   "name": "Singapore Strait",
+   "level": 1,
+   "category": "ARMED_ROBBERY",
+   "summary": "Busy strait with a history of mostly opportunistic boardings and theft from ships under way.",
+   "guidance": "Maintain an anti-boarding watch, particularly at night, and report incidents to the coastal State. Reference information only: verify with current advisories, the flag State, the company security officer and war-risk insurers before the voyage.",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       103.2,
+       1.0
+      ],
+      [
+       103.3,
+       1.3
+      ],
+      [
+       103.9,
+       1.3
+      ],
+      [
+       104.7,
+       1.5
+      ],
+      [
+       104.7,
+       1.1
+      ],
+      [
+       103.9,
+       1.0
+      ],
+      [
+       103.2,
+       1.0
+      ]
+     ]
+    ]
+   },
+   "source": "ReCAAP ISC",
+   "sourceUrl": "https://www.recaap.org/"
+  },
+  {
+   "id": "black-sea-northwest",
+   "name": "North-western Black Sea",
+   "level": 4,
+   "category": "ARMED_CONFLICT",
+   "summary": "Waters affected by armed conflict, including a risk of sea mines and attacks on ports and ships.",
+   "guidance": "Do not plan a transit without a specific current security assessment and insurer agreement. Reference information only: verify with current advisories, the flag State, the company security officer and war-risk insurers before the voyage.",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       29.7,
+       45.2
+      ],
+      [
+       30.8,
+       46.6
+      ],
+      [
+       32.0,
+       46.6
+      ],
+      [
+       33.6,
+       46.1
+      ],
+      [
+       33.0,
+       45.3
+      ],
+      [
+       33.0,
+       44.4
+      ],
+      [
+       30.5,
+       44.4
+      ],
+      [
+       29.7,
+       45.2
+      ]
+     ]
+    ]
+   },
+   "source": "Joint War Committee listed areas",
+   "sourceUrl": "https://www.lmalloyds.com/"
+  },
+  {
+   "id": "sulu-celebes",
+   "name": "Sulu and Celebes Seas",
+   "level": 2,
+   "category": "KIDNAPPING",
+   "summary": "Area with a history of crew abduction from ships, particularly in the eastern approaches to Sabah.",
+   "guidance": "Follow coastal State reporting requirements and consider the recommended transit corridors. Reference information only: verify with current advisories, the flag State, the company security officer and war-risk insurers before the voyage.",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       118.5,
+       4.0
+      ],
+      [
+       118.8,
+       6.5
+      ],
+      [
+       119.8,
+       8.5
+      ],
+      [
+       122.0,
+       8.0
+      ],
+      [
+       122.3,
+       6.5
+      ],
+      [
+       124.0,
+       5.5
+      ],
+      [
+       124.0,
+       3.5
+      ],
+      [
+       120.0,
+       3.0
+      ],
+      [
+       118.5,
+       4.0
+      ]
+     ]
+    ]
+   },
+   "source": "ReCAAP ISC",
+   "sourceUrl": "https://www.recaap.org/"
+  }
+ ]
+}

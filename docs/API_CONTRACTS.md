@@ -1,6 +1,6 @@
 # Service contracts
 
-Binding contracts between the web UI, the platform backend (`backend/`, Spring Boot), the route engine (`app/`,
+Binding contracts between the web UI, the platform backend (`backend/`, FastAPI), the route engine (`app/`,
 FastAPI) and the ML service (`ml-service/`, FastAPI). Change this file first, then the code on both sides.
 
 Common rules
@@ -56,8 +56,8 @@ IMO numbers are check-digit validated.
 | DELETE | `/voyages/{id}` | not while ACTIVE (409) |
 | POST | `/voyages/{id}/plan` | runs the pipeline → `Plan`; a new plan is a new immutable record |
 | GET | `/voyages/{id}/plans/{planId}` | `Plan` |
-| POST | `/voyages/{id}/rescore` | `{priorities}` → `Plan` re-ranked from stored predictions, no external calls |
-| POST | `/voyages/{id}/select` | `{planId,candidateId,acknowledgeLimitations:true,overrideReason?}`; the reason is required if the choice is not the recommendation |
+| POST | `/voyages/{id}/rescore` | `{priorities}` → a new immutable `Plan` (new id, becomes `latestPlan`) re-ranked from stored predictions, no external calls |
+| POST | `/voyages/{id}/select` | `{planId,candidateId,acknowledgeLimitations:true,overrideReason?}`; the reason is required if the choice is not the recommendation, which includes infeasible candidates |
 | POST | `/voyages/{id}/start` | ROUTE_SELECTED → ACTIVE |
 | POST | `/voyages/{id}/positions` | `{lon,lat,reportedAt,speedKn?}`; master-reported, not AIS |
 | POST | `/voyages/{id}/monitor` | re-evaluates the remaining route now → `MonitoringSnapshot` (also scheduled) |
@@ -93,7 +93,7 @@ Alert = { id, voyageId, voyageName, type:"WEATHER"|"RISK"|"SECURITY"|"ETA"|"OFF_
 ### Reference and system
 - `GET /security/areas` → `{items:[{id,name,level(0–4),category,summary,guidance,geometry:GeoJSON,source,sourceUrl,publishedAt,reviewedAt,status:DataStatus,approximate:bool}],sources:[DataSource]}`
 - `GET /system/status` → `{services:[{name:"route-engine"|"ml-service"|"database"|"weather"|"security-feed",state:"UP"|"DEGRADED"|"DOWN"|"DISABLED",detail,checkedAt}]}`
-- `/actuator/health/liveness`, `/actuator/health/readiness` (not proxied publicly), OpenAPI at `/api/platform/v1/openapi`.
+- `/live`, `/ready` (not proxied publicly). OpenAPI at `/docs` outside production.
 
 ### Error codes
 `VALIDATION_ERROR` 400 · `UNAUTHENTICATED` 401 · `FORBIDDEN` 403 · `NOT_FOUND` 404 · `CONFLICT`/`INVALID_STATE` 409 ·
