@@ -1,0 +1,83 @@
+/* Operations workspace theme. The utility classes read the --color-* tokens, so redefining them under .ops re-themes
+   the workspace without touching the light landing page and planner. */
+.ops {
+  --color-abyss: #071421;
+  --color-deep: #0A1B2B;
+  --color-panel: #0E2133;
+  --color-raised: #16304A;
+  --color-line: #24425C;
+  --color-ink: #E8F0F6;
+  --color-muted: #A9BDCC;
+  --color-faint: #8FA6B8;
+  --color-accent: #7CC0EC;
+  --color-accent-strong: #2374B0;
+  --color-ok: #5CC8AE;
+  --color-warn: #F0D878;
+  --color-danger: #FF93AC;
+  --control: #4A6C88; /* control borders: 3:1 on the panel */
+
+  color-scheme: dark;
+  background: var(--color-abyss);
+  color: var(--color-ink);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.ops ::selection { background: rgba(124, 192, 236, 0.35); }
+.ops :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.ops input, .ops select, .ops textarea { color-scheme: dark; }
+.ops .field { background: #091A2A; border-color: var(--control); color: var(--color-ink); }
+.ops textarea.field { height: auto; padding: 0.5rem 0.75rem; }
+.ops .field::placeholder { color: #8FA6B8; }
+.ops .field:hover { border-color: #6C90AD; }
+.ops .field:focus { border-color: var(--color-accent); box-shadow: 0 0 0 3px rgba(124, 192, 236, 0.25); }
+.ops .field[aria-invalid="true"] { border-color: var(--color-danger); }
+.ops input[type="range"], .ops input[type="checkbox"] { accent-color: #7CC0EC; }
+.ops .skeleton { background-image: linear-gradient(90deg, rgba(169, 189, 204, 0.07) 25%, rgba(169, 189, 204, 0.14) 37%, rgba(169, 189, 204, 0.07) 63%); }
+.ops .scrollbar-thin { scrollbar-color: #35526B transparent; }
+
+.ops-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  min-height: 2.5rem; padding: 0 0.95rem; border-radius: 0.5rem; border: 1px solid var(--control);
+  font-weight: 550; white-space: nowrap; color: var(--color-ink); background: transparent; cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.ops-btn:hover:not(:disabled) { background: var(--color-raised); }
+.ops-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.ops-btn-primary { background: var(--color-accent-strong); border-color: var(--color-accent-strong); color: #fff; }
+.ops-btn-primary:hover:not(:disabled) { background: #1C6296; }
+.ops-btn-danger { color: var(--color-danger); border-color: #8A4A5E; }
+.ops-btn-sm { min-height: 2rem; padding: 0 0.7rem; font-size: 0.8125rem; }
+@media (pointer: coarse) { .ops-btn-sm { min-height: 2.5rem; } }
+
+.ops-link { color: var(--color-accent); text-decoration: underline; text-decoration-color: rgba(124, 192, 236, 0.4); text-underline-offset: 3px; }
+.ops-link:hover { text-decoration-color: currentColor; }
+.ops-h2 { font-size: 1rem; font-weight: 600; letter-spacing: -0.005em; }
+
+.ops-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ops-table th { text-align: left; font-weight: 500; color: var(--color-muted); font-size: 0.8125rem; }
+.ops-table th, .ops-table td { padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--color-line); vertical-align: top; }
+.ops-table tbody tr:last-child > * { border-bottom: 0; }
+
+.ops dialog {
+  margin: auto; width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto;
+  border: 1px solid var(--color-line); border-radius: 0.75rem; background: var(--color-panel); color: var(--color-ink); padding: 1.25rem;
+}
+.ops dialog::backdrop { background: rgba(3, 10, 18, 0.72); }
+
+/* Map chrome on the dark style */
+.ops .maplibregl-map { background: #0B1D2E; }
+.ops .maplibregl-ctrl-attrib, .ops .maplibregl-ctrl-attrib.maplibregl-compact { background: rgba(10, 27, 43, 0.88) !important; color: #A9BDCC; }
+.ops .maplibregl-ctrl-attrib a { color: #C4D4E0 !important; }
+.ops .maplibregl-ctrl-attrib-button { filter: invert(1); }
+.ops .maplibregl-ctrl-scale { background: rgba(10, 27, 43, 0.8); border-color: #A9BDCC; color: #E8F0F6; }
+.ops .maplibregl-ctrl-group { background: #0E2133; border: 1px solid var(--color-line); box-shadow: none; }
+.ops .maplibregl-ctrl-group button + button { border-top-color: var(--color-line); }
+.ops .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter: invert(0.9); }
+.ops .viq-popup .maplibregl-popup-content { background: #0E2133; color: #E8F0F6; border-color: #35526B; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45); }
+.ops .viq-marker-origin { background: #E8F0F6; color: #071421; }
+.ops .viq-marker-dest { background: #2374B0; color: #fff; }
+.ops .viq-marker { box-shadow: 0 0 0 2px #071421; height: 24px; width: 24px; }
+.ops-cursor { height: 18px; width: 18px; border-radius: 9999px; border: 3px solid #fff; background: #071421; box-shadow: 0 0 0 2px #071421; }
+.ops-ship { height: 14px; width: 14px; border-radius: 9999px; background: #fff; border: 3px solid #071421; box-shadow: 0 0 0 2px #fff; }
+.ops-ship-estimated { background: #071421; border-color: #071421; box-shadow: 0 0 0 2px #fff; }
+@media (max-width: 639px) { .ops .maplibregl-ctrl-scale { display: none; } }

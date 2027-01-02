@@ -63,14 +63,14 @@ export interface RequestOptions {
 
 export const ROUTE_TIMEOUT_MS = 150_000; // server budget 60 s + queue wait up to 75 s + transfer margin
 const READ_TIMEOUT_MS = 20_000;
-const sleep = (ms: number, signal?: AbortSignal) =>
+export const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     const t = setTimeout(resolve, ms);
     signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')); }, { once: true });
   });
 
 /** fetch with a timeout that also honours the caller's AbortSignal. */
-async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
+export async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
   const ctrl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs);
@@ -93,18 +93,19 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
   }
 }
 
-function retryAfterMs(res: Response, details: Record<string, unknown>): number | null {
+export function retryAfterMs(res: Response, details: Record<string, unknown>): number | null {
   const h = Number(res.headers.get('Retry-After'));
   if (Number.isFinite(h) && h > 0) return h * 1000;
   const d = details?.retry_after_s;
   return typeof d === 'number' && d > 0 ? d * 1000 : null;
 }
 
-async function parseError(res: Response, parsed: unknown): Promise<ApiError> {
+export async function parseError(res: Response, parsed: unknown): Promise<ApiError> {
   const rid = res.headers.get('X-Request-ID') ?? undefined;
   if (isEnvelope(parsed)) {
-    const { code, message, details, request_id } = parsed.error;
-    return new ApiError(res.status, code, message, details ?? {}, request_id ?? rid);
+    // The route engine sends request_id, the platform backend requestId.
+    const { code, message, details, request_id, requestId } = parsed.error;
+    return new ApiError(res.status, code, message, details ?? {}, request_id ?? requestId ?? rid);
   }
   if (res.status === 502 || res.status === 503 || res.status === 504) {
     return new ApiError(res.status, `HTTP_${res.status}`, 'The VoyageIQ server is temporarily unavailable (it may be restarting). Please try again in a minute.', {}, rid);

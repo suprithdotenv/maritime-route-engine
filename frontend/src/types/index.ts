@@ -17,6 +17,8 @@ export interface ErrorBody {
   message: string;
   details: Record<string, unknown>;
   request_id?: string;
+  /** Spelling used by the platform backend. */
+  requestId?: string;
 }
 
 export interface ErrorResponse {

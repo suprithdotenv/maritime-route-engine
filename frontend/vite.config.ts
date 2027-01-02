@@ -8,6 +8,8 @@ export default defineConfig(({ mode }) => {
   // The backend serves /api/v1/* (and the legacy routes under /api/*), so requests are forwarded
   // unchanged — no path rewrite. Override the target with VITE_PROXY_TARGET if :8000 is taken.
   const target = env.VITE_PROXY_TARGET || 'http://localhost:8000'
+  // The operations workspace calls the platform backend under /api/platform (must precede the /api rule).
+  const platform = env.VITE_PLATFORM_PROXY_TARGET || 'http://localhost:8081'
   return {
     plugins: [react(), tailwindcss()],
     build: {
@@ -17,6 +19,7 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 3000,
       proxy: {
+        '/api/platform': { target: platform, changeOrigin: true },
         '/api': { target, changeOrigin: true },
         // OpenAPI docs served by the backend (linked from the navbar)
         '/docs': { target, changeOrigin: true },

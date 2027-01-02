@@ -7,7 +7,7 @@ import { getHealth, getMeta, getPortIndex, type PortIndexEntry } from '../servic
 import type { MetaPassage, ReadinessResponse } from '../types';
 import { webglAvailable } from '../components/maps/style';
 import { ErrorBoundary } from '../components/common/ErrorBoundary';
-import { DOCS_URL, PLAN_HREF, REPO_URL } from '../lib/router';
+import { DOCS_URL, OPS_HREF, PLAN_HREF, REPO_URL } from '../lib/router';
 import { GithubIcon, Logo } from '../components/common/Logo';
 import { SHOWCASE } from './showcase';
 
@@ -110,6 +110,7 @@ function FloatingNav({ scrolled, onNav }: { scrolled: boolean; onNav: (id: strin
           <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className="hidden h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted transition-colors hover:bg-mist/70 hover:text-ink sm:flex" title="Source code on GitHub">
             <GithubIcon className="h-[17px] w-[17px]" /> <span className="hidden xl:inline">GitHub</span>
           </a>
+          <a href={OPS_HREF} className="hidden h-9 items-center rounded-xl border border-deepsea/20 bg-white/70 px-3 text-sm font-semibold text-deepsea transition-colors hover:border-ocean hover:bg-white sm:flex">Operations</a>
           <a href={PLAN_HREF} className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-xl bg-ink px-3 text-sm font-semibold text-white transition-colors hover:bg-[#0f2c3d] sm:px-3.5">
             <span className="max-[380px]:hidden">Open </span>Planner <ArrowRight className="h-4 w-4" />
           </a>
@@ -123,6 +124,7 @@ function FloatingNav({ scrolled, onNav }: { scrolled: boolean; onNav: (id: strin
           {NAV.map((n) => (
             <a key={n.id} href={`#${n.id}`} onClick={go(n.id)} className="block rounded-xl px-4 py-3 text-[15px] text-ink hover:bg-mist/60">{n.label}</a>
           ))}
+          <a href={OPS_HREF} className="block rounded-xl px-4 py-3 text-[15px] font-semibold text-deepsea hover:bg-mist/60">Operations (sign in)</a>
           <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-xl px-4 py-3 text-[15px] text-ink hover:bg-mist/60"><GithubIcon className="h-4 w-4" /> GitHub</a>
         </nav>
       )}

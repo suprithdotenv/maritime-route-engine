@@ -1,9 +1,21 @@
 import { Suspense, lazy, useEffect } from 'react';
-import { useRoute } from './lib/router';
+import { useRoute, type Route } from './lib/router';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Landing } from './landing/Landing';
 
 const Planner = lazy(() => import('./App'));
+const Operations = lazy(() => import('./ops/OpsApp'));
+
+const TITLES: Record<Route, string> = {
+  plan: 'Route planner · VoyageIQ',
+  ops: 'Operations · VoyageIQ',
+  landing: 'VoyageIQ · Intelligent maritime route planning',
+};
+
+/** Dark from the first paint: the operations styles arrive with the lazy chunk. */
+function OperationsLoading() {
+  return <div className="flex h-full items-center justify-center bg-[#071421] text-sm text-[#A9BDCC]" role="status">Loading operations…</div>;
+}
 
 function PlannerLoading() {
   return (
@@ -19,8 +31,8 @@ function PlannerLoading() {
 export function Root() {
   const route = useRoute();
   useEffect(() => {
-    document.body.classList.toggle('app-locked', route === 'plan');
-    document.title = route === 'plan' ? 'Route planner · VoyageIQ' : 'VoyageIQ · Intelligent maritime route planning';
+    document.body.classList.toggle('app-locked', route !== 'landing');
+    document.title = TITLES[route];
     if (route === 'landing') window.scrollTo(0, 0);
   }, [route]);
 
@@ -40,6 +52,25 @@ export function Root() {
       >
         <Suspense fallback={<PlannerLoading />}>
           <Planner />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+  if (route === 'ops') {
+    return (
+      <ErrorBoundary
+        fallback={(e) => (
+          <div className="flex h-full items-center justify-center bg-[#071421] p-6 text-center text-[#E8F0F6]">
+            <div className="max-w-md space-y-3">
+              <h1 className="text-lg font-semibold">Operations stopped working</h1>
+              <p className="text-sm text-[#A9BDCC]">{e.message}</p>
+              <button type="button" onClick={() => window.location.reload()} className="rounded-lg border border-[#35526B] px-4 py-2 text-sm">Reload</button>
+            </div>
+          </div>
+        )}
+      >
+        <Suspense fallback={<OperationsLoading />}>
+          <Operations />
         </Suspense>
       </ErrorBoundary>
     );

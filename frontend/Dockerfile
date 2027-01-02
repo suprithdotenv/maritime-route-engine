@@ -27,11 +27,15 @@ LABEL org.opencontainers.image.title="voyageiq-web"
 COPY docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /src/dist /usr/share/nginx/html
 # BACKEND_URL: where nginx forwards /api, /docs and /openapi.json (the compose service name by default).
+# PLATFORM_URL: where nginx forwards /api/platform (no trailing slash); it may be unreachable when nginx starts.
+# NGINX_ENTRYPOINT_LOCAL_RESOLVERS makes the base image export the container's DNS servers for that lookup.
 # CSP_CONNECT_SRC: origins the page may call; add the API origin if VITE_API_BASE_URL points elsewhere.
 # REAL_IP_FROM: address of a trusted reverse proxy in front of nginx (default: trust no one's X-Forwarded-For).
 ENV BACKEND_URL=http://backend:8000 \
+    PLATFORM_URL=http://platform:8081 \
+    NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
     REAL_IP_FROM=127.0.0.1/32 \
     CSP_CONNECT_SRC="'self' https://tiles.openfreemap.org https://gibs.earthdata.nasa.gov https://photon.komoot.io https://commons.wikimedia.org https://graph.mapillary.com https://server.arcgisonline.com https://s3.amazonaws.com" \
-    NGINX_ENVSUBST_FILTER="BACKEND_URL|CSP_CONNECT_SRC|REAL_IP_FROM"
+    NGINX_ENVSUBST_FILTER="BACKEND_URL|PLATFORM_URL|NGINX_LOCAL_RESOLVERS|CSP_CONNECT_SRC|REAL_IP_FROM"
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
