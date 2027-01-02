@@ -18,7 +18,11 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL VITE_MAPILLARY_TOKEN=$VITE_MAPILLARY_TO
     VITE_IMAGERY_URL=$VITE_IMAGERY_URL
 RUN npm run typecheck && npm test && npx vite build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine
+# The base image lags Alpine security updates; install them at build time, then drop back to the nginx user.
+USER root
+RUN apk upgrade --no-cache
+USER 101
 LABEL org.opencontainers.image.title="voyageiq-web"
 COPY docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /src/dist /usr/share/nginx/html
