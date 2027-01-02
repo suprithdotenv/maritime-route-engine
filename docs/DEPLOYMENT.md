@@ -54,7 +54,8 @@ Sources: [Hetzner cost-optimised cloud](https://www.hetzner.com/cloud/cost-optim
 | 3 | A domain/subdomain, DNS `A` (and `AAAA`) record → VM IP | `DOMAIN`, TLS certificate |
 | 4 | Generate an admin token: `python -c 'import secrets; print(secrets.token_urlsafe(32))'` | `VOYAGEIQ_ADMIN_TOKEN` (keep it in a password manager) |
 | 5 | GitHub: environment `production` with required reviewers; secrets and variables below | gated deploys |
-| 6 | Make the two GHCR packages public **or** `docker login ghcr.io` on the VM with a `read:packages` token | image pulls |
+| 5a | Generate `PLATFORM_JWT_SECRET` and `PLATFORM_DB_PASSWORD` (command in `.env.example`) | accounts and database |
+| 6 | Make the four GHCR packages public **or** `docker login ghcr.io` on the VM with a `read:packages` token | image pulls |
 | 7 | Push the branch and tag a release (`git tag v1.1.0 && git push --tags`) | triggers release |
 
 ## Step by step (Hetzner + R2 example)
@@ -75,7 +76,7 @@ Sources: [Hetzner cost-optimised cloud](https://www.hetzner.com/cloud/cost-optim
    ```bash
    git clone https://github.com/suprithdotenv/maritime-route-engine.git /opt/voyageiq && cd /opt/voyageiq
    cp .env.example .env && chmod 600 .env && $EDITOR .env
-   #   DOMAIN, VOYAGEIQ_ADMIN_TOKEN, VOYAGEIQ_DATA_BASE_URL, VOYAGEIQ_CORS_ORIGINS=https://$DOMAIN
+   #   PLATFORM_JWT_SECRET, PLATFORM_DB_PASSWORD, DOMAIN, VOYAGEIQ_ADMIN_TOKEN, VOYAGEIQ_DATA_BASE_URL, VOYAGEIQ_CORS_ORIGINS=https://$DOMAIN
    ```
 4. **DNS.** Point `DOMAIN` at the VM; wait until `dig +short $DOMAIN` returns its IP (Caddy needs this to get
    a certificate).
@@ -133,6 +134,12 @@ public endpoints' fair-use capacity.
   zero-downtime. If the post-deploy smoke test fails, the workflow redeploys the previous images and commit.
 - **Dataset:** publish a new version under a new prefix, change `VOYAGEIQ_DATA_BASE_URL` in `.env`,
   `docker compose … up -d`. The entrypoint downloads and verifies all files before replacing any.
+- **Engine with Panama support (graph 2.2.0):** rebuild and publish the dataset first. The engine refuses an older graph and
+  reports `GRAPH_CACHE_STALE`.
+- **Platform database:** migrations run when the container starts. Back up before each release:
+  `docker compose exec -T db pg_dump -U voyageiq -Fc voyageiq > voyageiq-$(date +%F).dump`. Restore into an empty database with
+  `docker compose exec -T db pg_restore -U voyageiq -d voyageiq < file.dump`. A rollback does not undo migrations: each one must
+  stay compatible with the previous release, whose image then starts on the newer schema.
 - **Rollback:** automatic when the post-deploy smoke test fails. Manually: redeploy the previous image
   tag (`VOYAGEIQ_API_IMAGE=…:<tag>`; `:latest` is only moved by `v*` tags), or point
   `VOYAGEIQ_DATA_BASE_URL` back to the previous dataset prefix.
@@ -140,6 +147,7 @@ public endpoints' fair-use capacity.
 ## Local production-like run
 
 ```bash
+# needs PLATFORM_JWT_SECRET and PLATFORM_DB_PASSWORD in .env
 docker compose up --build        # uses ./data/cache read-only; UI http://localhost:8080 (localhost only)
 ```
 

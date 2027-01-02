@@ -33,6 +33,10 @@ Dover) a route uses.
   calculation time and chokepoints, alternatives, exclusion zones and vessels kept in your browser, ETA and
   reroute, a clearly labelled voyage simulation (not live AIS), port view, and a bottom-sheet layout on phones.
   Map data needs no API key (see [Map data and third-party services](docs/DEPLOYMENT.md#map-data-and-third-party-services)).
+- **Operations workspace** (`#/ops`, signed in): vessels and voyages, route options ranked by safety, fuel, time and
+  cost with the reasons stated, forecast and risk along each segment, and hourly monitoring with alerts. Risk and fuel
+  come from models trained on **synthetic data**; they are not validated against real voyages. Security areas are
+  curated reference data, not a live feed.
 - **API:** versioned REST API (`/api/v1`) with consistent error envelopes, request ids, rate limits and
   liveness/readiness endpoints — see [docs/API.md](docs/API.md).
 
@@ -76,15 +80,18 @@ uvicorn app.main:app --reload --port 8000        # API on http://localhost:8000 
 cd frontend && npm ci && npm run dev             # UI on http://localhost:5173 (proxies /api)
 ```
 
+Platform API and ML service: see [backend/README.md](backend/README.md) and [ml-service/README.md](ml-service/README.md).
+
 Tests: `pytest tests/unit` (fast, synthetic geometry, no dataset) · `pytest tests` (adds real-data suites,
 skipped without the dataset) · `cd frontend && npm run typecheck && npm run lint && npm test`.
 
 ## Production
 
-Two containers (API + nginx web UI), Caddy for TLS, one 8 GB VM; the dataset is downloaded from object storage
+Five containers (web UI, platform API, PostgreSQL, ML service, route engine), plus Caddy for TLS, on one 8 GB VM; the dataset is downloaded from object storage
 on first start and verified by SHA-256. Writes to shared records require an operator token.
 
 ```bash
+cp .env.example .env                            # set PLATFORM_JWT_SECRET and PLATFORM_DB_PASSWORD
 docker compose up --build                       # production mode locally, UI on http://localhost:8080
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d   # on a server, see DEPLOYMENT
 ```
@@ -94,7 +101,9 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d   # on a s
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Hosting evaluation and costs, step-by-step deployment, CI/CD secrets |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Health, logs, scaling, dataset updates, backup and recovery, runbooks |
 | [docs/DATA_PIPELINE.md](docs/DATA_PIPELINE.md) | Building, publishing, fetching and verifying the dataset |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, request flow, concurrency model, limitations |
+| [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md) | The whole platform: services, planning pipeline, failure behaviour |
+| [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md) | Platform, engine and ML contracts |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Route engine: components, request flow, concurrency model, limitations |
 | [docs/API.md](docs/API.md) | Endpoints, errors, limits |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, controls, reporting |
 | [docs/PRODUCTION_READINESS_AUDIT.md](docs/PRODUCTION_READINESS_AUDIT.md) | Findings and fixes |
