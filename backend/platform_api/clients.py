@@ -81,7 +81,7 @@ def _json(r: httpx.Response) -> dict:
 class RouteEngine(_Service):
     def candidates(self, origin: list[float], destination: list[float], client_ip: str | None) -> dict:
         down = ApiError(503, "ROUTE_ENGINE_UNAVAILABLE",
-                        "The route engine cannot be reached, so no plan can be made right now.", retry_after=30)
+                        "The route engine is not available, so no plan can be made right now.", retry_after=30)
         body = {"origin": {"lon": origin[0], "lat": origin[1]},
                 "destination": {"lon": destination[0], "lat": destination[1]}, "max_alternatives": 3, "persist": False}
         try:
