@@ -123,9 +123,11 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           remote() { ssh -i ~/.ssh/id_deploy "${SSH_USER:-deploy}@$HOST" "$@"; }
-          remote "cd /opt/voyageiq && export VOYAGEIQ_API_IMAGE=ghcr.io/$OWNER/voyageiq-api:$TAG VOYAGEIQ_WEB_IMAGE=ghcr.io/$OWNER/voyageiq-web:$TAG \
-               VOYAGEIQ_PLATFORM_IMAGE=ghcr.io/$OWNER/voyageiq-platform:$TAG VOYAGEIQ_ML_IMAGE=ghcr.io/$OWNER/voyageiq-ml:$TAG && \
-             git fetch --quiet origin && git checkout --quiet $GITHUB_SHA && \
+          # The tags are kept in .env, so that a later manual "docker compose up -d" runs this same release.
+          remote "cd /opt/voyageiq && git fetch --quiet origin && git checkout --quiet $GITHUB_SHA && \
+             sed -i -e '/^VOYAGEIQ_\(API\|WEB\|PLATFORM\|ML\)_IMAGE=/d' -e '\$a\\' .env && \
+             printf 'VOYAGEIQ_%s_IMAGE=%s\n' API ghcr.io/$OWNER/voyageiq-api:$TAG WEB ghcr.io/$OWNER/voyageiq-web:$TAG \
+               PLATFORM ghcr.io/$OWNER/voyageiq-platform:$TAG ML ghcr.io/$OWNER/voyageiq-ml:$TAG >> .env && \
              docker compose -f docker-compose.yml -f docker-compose.prod.yml pull && \
              docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans"
       - name: Smoke test (readiness and one real route)
@@ -161,7 +163,7 @@ jobs:
           PREV_ML=${PREV_ML:-ghcr.io/$OWNER/voyageiq-ml:$TAG}
           ssh -i ~/.ssh/id_deploy "${SSH_USER:-deploy}@$HOST" \
             "cd /opt/voyageiq && git checkout --quiet $PREV_SHA && \
-             export VOYAGEIQ_API_IMAGE=$PREV_API VOYAGEIQ_WEB_IMAGE=$PREV_WEB \
-               VOYAGEIQ_PLATFORM_IMAGE=$PREV_PLATFORM VOYAGEIQ_ML_IMAGE=$PREV_ML && \
+             sed -i -e '/^VOYAGEIQ_\(API\|WEB\|PLATFORM\|ML\)_IMAGE=/d' -e '\$a\\' .env && \
+             printf 'VOYAGEIQ_%s_IMAGE=%s\n' API $PREV_API WEB $PREV_WEB PLATFORM $PREV_PLATFORM ML $PREV_ML >> .env && \
              docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans"
           echo "::error::Deployment failed and was rolled back to $PREV_API"
