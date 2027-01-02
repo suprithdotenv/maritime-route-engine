@@ -118,3 +118,5 @@ def test_gaps_in_the_wave_forecast_are_never_silent():
     assert rec["confidence"] == "LOW" and any("no wave forecast" in c for c in rec["cautions"])
     # A large gap in waves alone also switches to the worst-case comparison.
     assert run(opt("blind", risk=15, risk_high=60, wave_coverage=0.5), opt("seen"))[1]["candidateId"] == "seen"
+    _, rec = run(opt("a", wave_coverage=0.0, max_wave_m=None), opt("b", max_wave_m=9))
+    assert "not known to break" in rec["reasons"][0]

@@ -245,6 +245,46 @@ def test_delay_alert_survives_the_report_going_stale(app, api, trip):
     assert ("ETA", "CRITICAL") in unresolved(api, vid)
 
 
+def test_stopping_does_not_close_the_delay_alert(api, trip):
+    vid, _ = trip.active("long")
+    report(api, vid, 70, 5, speed=3)
+    api("POST", f"/voyages/{vid}/monitor")
+    report(api, vid, 70, 5, speed=0)
+    api("POST", f"/voyages/{vid}/monitor")
+    assert ("ETA", "CRITICAL") in unresolved(api, vid)
+
+
+def test_times_run_from_the_report_and_not_before_departure(api, trip):
+    def eta(vid):
+        return datetime.fromisoformat(api("POST", f"/voyages/{vid}/monitor")["eta"])
+    past = (datetime.now(timezone.utc) - timedelta(hours=20)).isoformat()
+    vid, _ = trip.active("long", departureTime=past)
+    report(api, vid, 70, 5)
+    fresh = eta(vid)
+    vid, _ = trip.active("long", departureTime=past)
+    report(api, vid, 70, 5, ago_h=5.9)
+    # Departure lies in the past, but the voyage was started only now, so time still runs from the start.
+    assert abs(eta(vid) - fresh) < timedelta(minutes=5)
+    vid, plan = trip.active("long", departureTime=(datetime.now(timezone.utc) + timedelta(hours=40)).isoformat())
+    report(api, vid, 72.8, 18.9, speed=14)
+    planned = datetime.fromisoformat(next(c for c in plan["candidates"] if c["id"] == "long")["eta"])
+    assert abs(eta(vid) - planned) < timedelta(minutes=5) and unresolved(api, vid) == []
+
+
+def test_position_age_counts_towards_arrival(app, api, trip):
+    vid, plan = trip.active("long")
+    with app.state.db.tx() as s:
+        v = s.get(Voyage, vid)
+        v.started_at -= timedelta(hours=10)
+        v.input = {**v.input, "departureTime": (datetime.now(timezone.utc) - timedelta(hours=10)).isoformat()}
+    report(api, vid, 70, 5)
+    now_ = datetime.fromisoformat(api("POST", f"/voyages/{vid}/monitor")["eta"])
+    with app.state.db.tx() as s:
+        s.scalar(select(Position)).reported_at -= timedelta(hours=5)
+    old = datetime.fromisoformat(api("POST", f"/voyages/{vid}/monitor")["eta"])
+    assert timedelta(hours=4.9) < now_ - old < timedelta(hours=5.1)
+
+
 def test_early_start(api, trip):
     vid = trip.create(departureTime=(datetime.now(timezone.utc) + timedelta(days=10)).isoformat())
     trip.select(vid, api("POST", f"/voyages/{vid}/plan"))
@@ -296,6 +336,9 @@ def test_off_route_alert_acknowledge_and_dashboard(api, trip):
 def test_old_report_is_dead_reckoned(app, api, trip):
     vid, _ = trip.active("long")
     with app.state.db.tx() as s:
+        v = s.get(Voyage, vid)
+        v.started_at -= timedelta(hours=20)
+        v.input = {**v.input, "departureTime": "2026-12-01T00:00:00Z"}
         s.add(Position(voyage_id=vid, lon=70, lat=5, reported_at=datetime.now(timezone.utc) - timedelta(hours=10),
                        speed_kn=14, off_route_nm=0))
     snap = api("POST", f"/voyages/{vid}/monitor")

@@ -1,4 +1,5 @@
 """Geometry, conditions, areas, alert rules, HTTP retries."""
+import json
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -9,7 +10,7 @@ from platform_api.clients import MlService, RouteEngine, Unavailable
 from platform_api.common import ApiError, SlidingWindow, ip_key
 from platform_api.conditions import coverage, map_conditions
 from platform_api.geometry import Route, split_antimeridian
-from platform_api.monitoring import State, evaluate, off_route
+from platform_api.monitoring import State, evaluate, is_clear, observed, off_route
 
 T = datetime(2027, 1, 2, tzinfo=timezone.utc)
 
@@ -72,18 +73,38 @@ def state(**kw):
     ({"security": 4}, "SECURITY", "CRITICAL"), ({"eta": T + timedelta(hours=6)}, "ETA", "WARNING"),
     ({"eta": T + timedelta(hours=24)}, "ETA", "CRITICAL"), ({"wave_m": None, "wind_ms": None}, "DATA", "WARNING")])
 def test_alert_rules(change, kind, severity):
-    assert [(f.type, f.severity) for f in evaluate(state(**change), state(), None, 6)[0]] == [(kind, severity)]
+    assert [(f.type, f.severity) for f in evaluate(state(**change), state(), None, 6)] == [(kind, severity)]
 
 
-def test_no_alert_below_thresholds_and_missing_data_closes_nothing():
-    assert evaluate(state(wave_m=3.4, wind_ms=17, risk=29), state(), None, 6)[0] == []
-    for gap in ({"wave_m": None, "wind_ms": None, "risk": None}, {"wave_m": None}, {"wind_ms": None}, {"coverage": 0.8}):
-        assert not evaluate(state(**gap), state(), None, 6)[1] & {"WEATHER", "RISK"}
-    assert evaluate(state(), state(), None, 6)[1] >= {"WEATHER", "RISK", "ETA", "SECURITY"}
-    assert not evaluate(state(), state(), None, 6, reported=False)[1] & {"ETA", "SECURITY"}
-    assert [f.type for f in evaluate(state(wave_m=None), state(), None, 6)[0]] == ["DATA"]
-    assert evaluate(state(wave_m=4), state(wave_m=None), state(wave_m=2), 6)[0][0].type == "WEATHER"
+def test_no_alert_below_thresholds():
+    assert evaluate(state(wave_m=3.4, wind_ms=17, risk=29), state(), None, 6) == []
+    assert evaluate(state(wave_m=4), state(wave_m=None), state(wave_m=2), 6)[0].type == "WEATHER"
+    assert [f.type for f in evaluate(state(wave_m=None), state(), None, 6)] == ["DATA"]
     assert [len(off_route(x)) for x in (24, 25)] == [0, 1] and off_route(100)[0].severity == "CRITICAL"
+
+
+@pytest.mark.parametrize("bad,still_open,gone", [
+    ({"wave_m": 7}, [{"wave_m": None}, {"wave_m": 2, "wave_cover": 0.9}, {"wave_m": 5.9}], {"wave_m": 5}),
+    ({"wind_ms": 20}, [{"wind_ms": None}, {"wind_ms": 5, "wind_cover": 0.9}, {"wind_ms": 17}], {"wave_m": None}),
+    ({"wave_m": 7, "wind_ms": 20}, [{"wave_m": 7}, {"wind_ms": 20}], {}),
+    ({"risk": 35}, [{"risk": None}, {"risk": 10, "wave_cover": 0.5}, {"risk": 28}], {"risk": 27}),
+    ({"risk": 80, "risk_class": "SEVERE"}, [{"risk": None}, {"risk": 78, "risk_class": "SEVERE"}], {"risk": 60}),
+    ({"wave_m": None}, [{"wave_m": None}], {"wave_m": 9})])
+def test_an_alert_closes_only_on_evidence(bad, still_open, gone):
+    clear = evaluate(state(**bad), state(), None, 6)[0].clear
+    assert json.loads(json.dumps(clear)) == clear
+    for s in still_open:
+        assert not is_clear(clear, observed(state(**s), True, True)), s
+    assert is_clear(clear, observed(state(**gone), True, True))
+
+
+def test_delay_and_security_alerts_need_a_fresh_report_to_close():
+    eta = evaluate(state(eta=T + timedelta(hours=30)), state(), None, 6)[0].clear
+    level = evaluate(state(security=3), state(), None, 6)[0].clear
+    assert is_clear(eta, observed(state(), True, True)) and is_clear(level, observed(state(), True, False))
+    assert not is_clear(eta, observed(state(), True, False))        # stopped or no speed given
+    assert not is_clear(eta, observed(state(), False, True)) and not is_clear(level, observed(state(), False, True))
+    assert not is_clear(None, {}) and not is_clear(eta, {})
 
 
 def _engine(monkeypatch, *answers):

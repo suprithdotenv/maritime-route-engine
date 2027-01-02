@@ -158,7 +158,7 @@ def test_users_are_isolated(app, api, trip):
 
 
 def test_hostile_text_is_refused_and_secrets_stay_out_of_the_log(app, api, caplog):
-    for body in ({"displayName": "a\x00b"}, {"displayName": "\ud800"}):
+    for body in ({"displayName": "a\x00b"}, {"displayName": "\ud800"}, {"\ud800": "\x00"}):
         r = api.http.patch(PREFIX + "/me", content=json.dumps(body), headers=api.headers)
         assert r.status_code == 400, r.text
     for path in ("/vessels/%00", "/voyages?status=%00"):
@@ -205,6 +205,17 @@ def test_no_session_survives_a_password_change(app, api):
         assert TestClient(app, base_url="https://testserver", cookies={"viq_refresh": latest[0]}).post(
             A + "/refresh").status_code == 401
         assert login(api.http, new).status_code == 200
+
+
+@postgres_only
+def test_no_session_survives_sign_out(app, api):
+    for _ in range(10):
+        login(api.http)
+        token = {"viq_refresh": api.http.cookies["viq_refresh"]}
+        a, b = (TestClient(app, base_url="https://testserver", cookies=token) for _ in range(2))
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(lambda x: x[0].post(A + x[1]), ((a, "/refresh"), (b, "/logout"))))
+        assert a.post(A + "/refresh").status_code == 401
 
 
 @postgres_only

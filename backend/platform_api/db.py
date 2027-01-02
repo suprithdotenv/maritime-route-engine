@@ -145,6 +145,7 @@ class Alert(Base):
     type: Mapped[str] = mapped_column(String(16))
     severity: Mapped[str] = mapped_column(String(16))
     magnitude: Mapped[float | None]             # how far past its baseline, in alert steps (monitoring.Finding)
+    clear: Mapped[dict | None]                  # what a check must observe to close it (monitoring.Finding)
     title: Mapped[str]
     message: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(default=now)

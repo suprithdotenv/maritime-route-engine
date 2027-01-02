@@ -163,7 +163,9 @@ def _recommend(ranked, limit, validated, warnings, uneven) -> dict:
     if len(ranked) == 1:
         reasons.append("It is the only route found, so there was nothing to compare it with.")
     elif not others:
-        reasons.append("It is the only option within the safety limits.")
+        unchecked = _waves_unchecked(best, limit)
+        reasons.append("It is the only option not known to break a safety limit." if unchecked
+                       else "It is the only option within the safety limits.")
     else:
         reasons.append(f"Highest score for your priorities: {top.score['total']:.1f} against "
                        f"{others[0].score['total']:.1f} for '{others[0].option.label}'.")
@@ -188,7 +190,7 @@ def _recommend(ranked, limit, validated, warnings, uneven) -> dict:
         cautions.append("The vessel has no wave height limit on record, so sea state was not checked against one.")
     elif best.max_wave_m is None:
         cautions.append("The vessel's wave height limit could not be checked: no wave forecast is available.")
-    elif best.wave_coverage < 0.995:
+    elif _waves_unchecked(best, limit):
         cautions.append(f"Wave height is unknown for {max(1, (1 - best.wave_coverage) * 100):.0f}% of this route, so the "
                         "vessel's limit was not checked there.")
     if others and top.score["total"] - others[0].score["total"] < CLOSE_SCORE:
@@ -197,6 +199,10 @@ def _recommend(ranked, limit, validated, warnings, uneven) -> dict:
         cautions.append("The prediction models are not validated against observed voyages.")
     return {"candidateId": best.id, "headline": f"Recommended: {best.label}", "reasons": reasons,
             "tradeoffs": tradeoffs, "cautions": cautions, "confidence": confidence}
+
+
+def _waves_unchecked(o: Option, limit: float | None) -> bool:
+    return limit is not None and o.wave_coverage < 0.995
 
 
 def _compare(best, other, uneven) -> tuple[list[str], list[str]]:

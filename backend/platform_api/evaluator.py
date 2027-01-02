@@ -14,7 +14,7 @@ from .geometry import Route, Segment
 
 log = logging.getLogger("platform.evaluator")
 SEGMENT_NM, MAX_SEGMENTS = 120, 120
-FORECAST_BUDGET_S = 75         # no forecast call starts later, so that a whole plan fits in the proxy's 180 s
+FORECAST_BUDGET_S = 60         # no forecast call starts later, so that a whole plan fits in the proxy's 180 s
 RISK_CLASSES = {"LOW", "MODERATE", "HIGH", "SEVERE"}
 CO2 = {"HFO": 3.114, "LFO": 3.151, "MDO": 3.206, "MGO": 3.206, "LNG": 2.750, "VLSFO": 3.151}   # as the route engine
 BASELINE, BASELINE_BAND = "cube_law_baseline", 0.20     # the band is an assumption, not a statistical interval

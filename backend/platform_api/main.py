@@ -96,11 +96,11 @@ def _invalid(_, e: RequestValidationError):
     for x in e.errors():
         loc = [str(p) for p in x["loc"] if p not in ("body", "query", "path")]
         message = x["msg"].removeprefix("Value error, ")
-        fields[".".join(loc) or "body"] = message[:1].lower() + message[1:]
+        # Field names come from the client and may not be encodable.
+        name, message = (t.encode("utf-8", "replace").decode() for t in (".".join(loc) or "body", message))
+        fields[name] = message[:1].lower() + message[1:]
     first = next(iter(fields.items()))
-    text_ = f"{first[0]}: {first[1]}.".encode("utf-8", "replace").decode()
-    return error(400, "VALIDATION_ERROR", text_,
-                 {"fields": {k.encode("utf-8", "replace").decode(): v for k, v in fields.items()}})
+    return error(400, "VALIDATION_ERROR", f"{first[0]}: {first[1]}.", {"fields": fields})
 
 
 def _database(_, e: SQLAlchemyError):

@@ -171,10 +171,8 @@ class Auth:
         if not token:
             raise ended
         with self.db.tx() as s:
-            owner = s.scalar(select(RefreshToken.user_id).where(RefreshToken.token_hash == _sha(token)))
-            if owner is None or s.scalar(select(User.id).where(User.id == owner).with_for_update()) is None:
+            if not self._lock_owner(s, token):
                 raise ended
-            # The lock serialises this with a password change, which revokes every token it can see.
             # The conditional update decides the winner when the same token is presented concurrently.
             won = s.execute(update(RefreshToken).where(
                 RefreshToken.token_hash == _sha(token), RefreshToken.used_at.is_(None),
@@ -190,9 +188,16 @@ class Auth:
     def logout(self, token: str | None):
         if token:
             with self.db.tx() as s:
+                self._lock_owner(s, token)
                 row = s.scalar(select(RefreshToken).where(RefreshToken.token_hash == _sha(token)))
                 if row:
                     self._revoke(s, row.family_id)
+
+    @staticmethod
+    def _lock_owner(s, token: str) -> bool:
+        """Serialises rotation with sign-out and password changes, which revoke only the tokens they can see."""
+        owner = s.scalar(select(RefreshToken.user_id).where(RefreshToken.token_hash == _sha(token)))
+        return owner is not None and s.scalar(select(User.id).where(User.id == owner).with_for_update()) is not None
 
     @staticmethod
     def _revoke(s, family: str) -> int:
