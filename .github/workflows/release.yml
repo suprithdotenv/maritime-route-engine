@@ -155,10 +155,11 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           PREV_SHA: ${{ steps.previous.outputs.sha }}
         run: |
-          for v in PREV_PLATFORM PREV_ML; do
+          for v in PREV_WEB PREV_PLATFORM PREV_ML; do
             # Without this, Compose would fall back to :latest, which a v* tag has just moved to the failed release.
             if [ -z "${!v}" ]; then echo "::warning::$v is unknown; that service stays on this release"; fi
           done
+          PREV_WEB=${PREV_WEB:-ghcr.io/$OWNER/voyageiq-web:$TAG}
           PREV_PLATFORM=${PREV_PLATFORM:-ghcr.io/$OWNER/voyageiq-platform:$TAG}
           PREV_ML=${PREV_ML:-ghcr.io/$OWNER/voyageiq-ml:$TAG}
           ssh -i ~/.ssh/id_deploy "${SSH_USER:-deploy}@$HOST" \
