@@ -184,6 +184,7 @@ export interface PlanCandidate {
   risk: { score: number; low: number | null; high: number | null; classification: RiskClass } | null;
   weather: {
     coverage: number;
+    waveCoverage?: number;      // absent in plans made before it was added
     maxWaveHeightM: number | null;
     maxWindSpeedMs: number | null;
     maxGustMs: number | null;
@@ -250,6 +251,7 @@ export interface Alert {
   message: string;
   createdAt: string;
   acknowledgedAt: string | null;
+  resolvedAt?: string | null;
 }
 
 export interface Monitoring {

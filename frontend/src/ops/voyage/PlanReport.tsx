@@ -119,6 +119,7 @@ export function CandidateTable({ plan, focusId, selectedId, onFocus }: { plan: P
     { label: 'Strongest wind', cell: (c) => weather(c.weather?.maxWindSpeedMs, (v) => <>{windKn(v)}{typeof c.weather?.maxGustMs === 'number' && <span className="text-muted">, gusts {windKn(c.weather.maxGustMs)}</span>}</>) },
     { label: 'Lowest visibility', cell: (c) => visibility(c.weather?.minVisibilityM) },
     { label: 'Forecast coverage', cell: (c) => percent(c.weather?.coverage) },
+    { label: 'Wave forecast coverage', cell: (c) => percent(c.weather?.waveCoverage) },
     {
       label: 'Security',
       cell: (c) => <><SecurityBadge level={c.security?.maxLevel} />{c.security?.areas.map((a) => <span key={a.id} className="block text-[0.8125rem] text-muted">{a.name}, level {a.level}{a.distanceNm !== null && `, ${nm(a.distanceNm)}`}</span>)}</>,
