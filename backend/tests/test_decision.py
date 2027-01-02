@@ -8,7 +8,7 @@ P = {"safety": 50, "fuel": 20, "time": 15, "cost": 15}
 def opt(i, **kw):
     return Option(**{"id": i, "label": i.upper(), "distance_nm": 1000, "hours": 100, "fuel_t": 100, "cost_usd": 1000,
                      "cost_basis": "fuel only", "risk": 20, "risk_low": 15, "risk_high": 25, "risk_class": "LOW",
-                     "max_wave_m": 2, "coverage": 1.0, **kw})
+                     "max_wave_m": 2, "coverage": 1.0, "wave_coverage": kw.get("coverage", 1.0), **kw})
 
 
 def run(*options, p=P, limit=6, validated=False):
@@ -109,3 +109,12 @@ def test_confidence():
 def test_high_risk_areas_are_named():
     ranked, rec = run(opt("a", security_level=3, high_risk_areas=("Red Sea (security level 3)",)))
     assert any("Red Sea" in c for c in rec["cautions"]) and any("Red Sea" in e for e in ranked[0].explanation)
+
+
+def test_gaps_in_the_wave_forecast_are_never_silent():
+    ranked, rec = run(opt("gap", risk=20, hours=90, wave_coverage=0.91), opt("seen"))
+    assert rec["candidateId"] == "gap" and any("unknown for 9% of this route" in c for c in rec["cautions"])
+    _, rec = run(opt("a", max_wave_m=None, coverage=0.5, wave_coverage=0.0))
+    assert rec["confidence"] == "LOW" and any("no wave forecast" in c for c in rec["cautions"])
+    # A large gap in waves alone also switches to the worst-case comparison.
+    assert run(opt("blind", risk=15, risk_high=60, wave_coverage=0.5), opt("seen"))[1]["candidateId"] == "seen"

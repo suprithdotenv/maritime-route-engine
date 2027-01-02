@@ -9,12 +9,12 @@ from datetime import datetime
 from . import areas
 from .clients import MlService, RouteEngine, Unavailable
 from .common import after, iso, now, source
-from .conditions import UNAVAILABLE, coverage, highest, lowest, map_conditions
+from .conditions import UNAVAILABLE, coverage, highest, lowest, map_conditions, wave_coverage
 from .geometry import Route, Segment
 
 log = logging.getLogger("platform.evaluator")
 SEGMENT_NM, MAX_SEGMENTS = 120, 120
-FORECAST_BUDGET_S = 110        # forecasts stop after this long, so that a whole plan fits in the proxy's 180 s
+FORECAST_BUDGET_S = 75         # no forecast call starts later, so that a whole plan fits in the proxy's 180 s
 RISK_CLASSES = {"LOW", "MODERATE", "HIGH", "SEVERE"}
 CO2 = {"HFO": 3.114, "LFO": 3.151, "MDO": 3.206, "MGO": 3.206, "LNG": 2.750, "VLSFO": 3.151}   # as the route engine
 BASELINE, BASELINE_BAND = "cube_law_baseline", 0.20     # the band is an assumption, not a statistical interval
@@ -192,7 +192,8 @@ def _assemble(rid, route: Route, segs, conditions, crossings, p, vessel, speed_k
         a["distanceNm"] += c["distanceNm"]
     return {"id": rid, "coordinates": [_point(c) for c in route.points], "segments": segments,
             "distanceNm": round(distance, 1), "durationHours": round(hours, 2), "eta": iso(after(departure, hours)),
-            "weather": {"coverage": coverage(segs, conditions), "maxWaveHeightM": highest(conditions, "waveHeightM"),
+            "weather": {"coverage": coverage(segs, conditions), "waveCoverage": wave_coverage(segs, conditions),
+                        "maxWaveHeightM": highest(conditions, "waveHeightM"),
                         "maxWindSpeedMs": highest(conditions, "windSpeedMs"), "maxGustMs": highest(conditions, "windGustMs"),
                         "minVisibilityM": lowest(conditions, "visibilityM"),
                         "maxCurrentMs": highest(conditions, "currentSpeedMs")},

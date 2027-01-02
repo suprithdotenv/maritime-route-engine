@@ -5,7 +5,9 @@ import httpx
 import pytest
 
 from conftest import VESSEL, voyage_body
-from platform_api.db import Position, Voyage
+from sqlalchemy import select
+
+from platform_api.db import Plan, Position, Voyage
 
 
 def test_vessel_crud_and_validation(api, trip):
@@ -25,7 +27,8 @@ def test_voyage_validation(api, trip):
     v = trip.vessel["id"]
     for bad in ({"departureTime": "2020-01-01T00:00:00Z"}, {"departureTime": "2027-01-05T00:00:00"}, {"vesselId": "x"},
                 {"destination": {"name": "x", "lon": 72.8, "lat": 18.9}}, {"origin": {"name": "x", "lon": 181, "lat": 0}},
-                {"priorities": {"safety": 0, "fuel": 0, "time": 0, "cost": 0}}):
+                {"departureTime": "0001-01-01T00:00:00+05:00"}, {"departureTime": "9999-12-31T23:59:59-05:00"},
+                {"vesselId": "\x00"}, {"priorities": {"safety": 0, "fuel": 0, "time": 0, "cost": 0}}):
         api("POST", "/voyages", voyage_body(v, **bad), 400)
     api("GET", "/voyages?size=101", expect=400)
 
@@ -205,6 +208,73 @@ def test_monitoring_raises_escalates_and_resolves(api, trip, stub):
     assert unresolved(api, vid) == []
     m = api("GET", f"/voyages/{vid}/monitoring")
     assert len(m["snapshots"]) == 6 and m["snapshots"][0]["at"] > m["snapshots"][-1]["at"]
+
+
+def test_losing_only_the_wave_forecast_keeps_the_limit_alert(api, trip, stub):
+    vid, _ = trip.active("long")
+    stub.wave = 7
+    api("POST", f"/voyages/{vid}/monitor")
+    stub.wave = None
+    api("POST", f"/voyages/{vid}/monitor")
+    assert sorted(unresolved(api, vid)) == [("DATA", "WARNING"), ("WEATHER", "CRITICAL")]
+
+
+def test_worse_by_a_step_raises_a_new_alert(api, trip, stub):
+    vid, _ = trip.active("long")
+    stub.wave = 7
+    api("POST", f"/voyages/{vid}/monitor")
+    first = api("GET", "/alerts?unacknowledged=true")["items"][0]
+    api("POST", f"/alerts/{first['id']}/acknowledge")
+    stub.wave = 7.5
+    api("POST", f"/voyages/{vid}/monitor")
+    assert api("GET", "/alerts?unacknowledged=true")["items"] == []
+    stub.wave = 11
+    api("POST", f"/voyages/{vid}/monitor")
+    assert "11.0 m" in api("GET", "/alerts?unacknowledged=true")["items"][0]["message"]
+    assert unresolved(api, vid) == [("WEATHER", "CRITICAL")]
+
+
+def test_delay_alert_survives_the_report_going_stale(app, api, trip):
+    vid, _ = trip.active("long")
+    report(api, vid, 70, 5, speed=3)
+    api("POST", f"/voyages/{vid}/monitor")
+    assert ("ETA", "CRITICAL") in unresolved(api, vid)
+    with app.state.db.tx() as s:
+        s.scalar(select(Position)).reported_at = datetime.now(timezone.utc) - timedelta(hours=7)
+    assert api("POST", f"/voyages/{vid}/monitor")["position"]["source"] == "ESTIMATED"
+    assert ("ETA", "CRITICAL") in unresolved(api, vid)
+
+
+def test_early_start(api, trip):
+    vid = trip.create(departureTime=(datetime.now(timezone.utc) + timedelta(days=10)).isoformat())
+    trip.select(vid, api("POST", f"/voyages/{vid}/plan"))
+    api("POST", f"/voyages/{vid}/start", expect=409)
+    vid, plan = trip.active("long", departureTime=(datetime.now(timezone.utc) + timedelta(hours=20)).isoformat())
+    snap = api("POST", f"/voyages/{vid}/monitor")       # not departed: compared with the plan at its own departure
+    assert snap["changes"] == [] and unresolved(api, vid) == []
+    planned = next(c for c in plan["candidates"] if c["id"] == "long")["eta"]
+    assert abs(datetime.fromisoformat(snap["eta"]) - datetime.fromisoformat(planned)) < timedelta(minutes=5)
+
+
+def test_ending_a_voyage_resolves_its_alerts(api, trip):
+    vid, _ = trip.active("long")
+    report(api, vid, 71, 0)
+    assert api("GET", "/dashboard")["counts"]["alerts"] == 1
+    api("POST", f"/voyages/{vid}/cancel")
+    assert api("GET", "/dashboard")["counts"]["alerts"] == 0
+
+
+def test_old_plans_are_pruned_but_never_the_selected_one(app, api, trip, monkeypatch):
+    monkeypatch.setattr("platform_api.planning.PLANS_KEPT", 3)
+    vid = trip.create()
+    plan = api("POST", f"/voyages/{vid}/plan")
+    trip.select(vid, plan)
+    for i in range(1, 7):
+        last = api("POST", f"/voyages/{vid}/rescore", {"priorities": {"safety": i, "fuel": 1, "time": 1, "cost": 1}})
+    with app.state.db.tx() as s:
+        ids = set(s.scalars(select(Plan.id)))
+    assert len(ids) == 4 and {plan["id"], last["id"]} <= ids
+    api("POST", f"/voyages/{vid}/start")
 
 
 def test_off_route_alert_acknowledge_and_dashboard(api, trip):

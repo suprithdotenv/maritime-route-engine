@@ -28,6 +28,7 @@ class Settings:
     family_ttl_s: int = 90 * 86400
     auth_per_ip: int = 40              # per 10 minutes
     login_per_account: int = 8         # per 15 minutes
+    login_account_ceiling: int = 100   # per 15 minutes, over all addresses
     plans_per_minute: int = 6
     rescores_per_minute: int = 30
     max_concurrent_plans: int = 8

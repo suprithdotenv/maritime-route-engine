@@ -85,7 +85,7 @@ class RouteEngine(_Service):
         body = {"origin": {"lon": origin[0], "lat": origin[1]},
                 "destination": {"lon": destination[0], "lat": destination[1]}, "max_alternatives": 3, "persist": False}
         try:
-            r = self._post("/api/v1/routes/candidates", body, 140, 25, _forwarded(client_ip))
+            r = self._post("/api/v1/routes/candidates", body, 120, 20, _forwarded(client_ip))
         except Unavailable as e:
             log.warning("Route engine call failed: %s", e)
             raise down from e

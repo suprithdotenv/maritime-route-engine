@@ -62,6 +62,12 @@ def coverage(segments: list[Segment], conditions: list[dict]) -> float:
     return round(got / sum(s.distance_nm for s in segments), 3)
 
 
+def wave_coverage(segments: list[Segment], conditions: list[dict]) -> float:
+    """Distance-weighted share of the route with a wave height: where a vessel's wave limit could be checked."""
+    got = sum(s.distance_nm for s, c in zip(segments, conditions) if c["waveHeightM"] is not None)
+    return round(got / sum(s.distance_nm for s in segments), 3)
+
+
 def highest(conditions: list[dict], key: str):
     return max((c[key] for c in conditions if c[key] is not None), default=None)
 

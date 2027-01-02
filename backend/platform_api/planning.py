@@ -3,7 +3,7 @@ import time
 from datetime import timedelta
 
 from fastapi import APIRouter, Request
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from . import decision
 from .auth import CurrentUser, client_ip
@@ -12,6 +12,7 @@ from .db import Plan, Vessel
 from .voyages import EDITABLE, owned_voyage, require
 
 router = APIRouter(prefix="/voyages")
+PLANS_KEPT = 20         # per voyage, besides the selected one; a plan is about 120 kB
 LIMITATIONS = [
     "The vessel's draft, beam and height are not checked against canal, strait or water depth limits.",
     "Decision support only. The master decides and remains responsible for the route.",
@@ -85,7 +86,7 @@ def _option(c: dict) -> decision.Option:
     return decision.Option(
         c["id"], c["label"], c["distanceNm"], c["durationHours"], c["fuel"] and c["fuel"]["valueT"], usd, basis,
         risk.get("score"), risk.get("low"), risk.get("high"), risk.get("classification"), c["weather"]["maxWaveHeightM"],
-        c["weather"]["coverage"], c["security"]["maxLevel"],
+        c["weather"]["coverage"], c["weather"].get("waveCoverage", c["weather"]["coverage"]), c["security"]["maxLevel"],
         tuple(f"{a['name']} (security level {a['level']})" for a in c["security"]["areas"] if a["level"] >= 3))
 
 
@@ -104,6 +105,10 @@ def _save(s, v, plan: dict, inputs: dict, version: int, status: str):
     s.add(Plan(id=plan["id"], voyage_id=v.id, input_version=version, inputs=inputs, document=plan))
     s.flush()
     v.latest_plan_id, v.status, v.updated_at = plan["id"], status, now()
+    keep = select(Plan.id).where(Plan.voyage_id == v.id).order_by(Plan.created_at.desc(), Plan.id).limit(PLANS_KEPT)
+    old = [i for i in s.scalars(select(Plan.id).where(Plan.voyage_id == v.id, Plan.id.not_in(keep.scalar_subquery())))
+           if i not in (v.selected_plan_id, v.latest_plan_id)]
+    s.execute(delete(Plan).where(Plan.id.in_(old)))
 
 
 @router.post("/{voyage_id}/plan")

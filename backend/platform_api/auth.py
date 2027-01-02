@@ -62,7 +62,10 @@ class Auth:
         self.hasher = PasswordHasher()                     # Argon2id, library defaults (64 MiB, t=3, p=4)
         self._slots = threading.BoundedSemaphore(2)        # each hash needs 64 MiB
         self.per_ip = SlidingWindow(settings.auth_per_ip, 600)
+        # Per account and address, so a stranger cannot lock the owner out. The account-wide ceiling only stops
+        # guessing that is spread over many addresses.
         self.per_account = SlidingWindow(settings.login_per_account, 900)
+        self.account_ceiling = SlidingWindow(settings.login_account_ceiling, 900)
         self._dummy = self.hasher.hash(secrets.token_hex())
 
     # ---------------------------------------------------------------- passwords
@@ -109,14 +112,20 @@ class Auth:
         self.throttle_ip(ip)
         email = body.email.strip().lower()
         # Counted before the check, so parallel guesses cannot slip past the limit; a success clears it.
-        self.per_account.check(email, "Too many sign-in attempts. Try again later.")
+        pair = f"{email}|{ip_key(ip)}"
+        self.per_account.check(pair, "Too many sign-in attempts. Try again later.")
+        self.account_ceiling.check(email, "Too many sign-in attempts. Try again later.")
         with self.db.tx() as s:
             user = s.scalar(select(User).where(User.email == email))
         ok = self._matches(user.password_hash if user else self._dummy, body.password)
         if not ok or user is None:
             raise unauthenticated("The email or password is not correct.")
-        self.per_account.reset(email)
+        self.per_account.reset(pair)
         with self.db.tx() as s:
+            # Locked, so no session made with the old password can appear while the password is being changed.
+            current = s.get(User, user.id, with_for_update=True)
+            if current is None or current.password_hash != user.password_hash:
+                raise unauthenticated("The email or password is not correct.")
             return user_json(user), self._issue(s, user.id)
 
     def change_password(self, user_id: str, body: ChangePassword):
@@ -127,7 +136,7 @@ class Auth:
             raise invalid("currentPassword", "is not correct")
         hashed = self._hash(body.new_password)
         with self.db.tx() as s:
-            s.get(User, user_id).password_hash = hashed
+            s.get(User, user_id, with_for_update=True).password_hash = hashed
             s.execute(update(RefreshToken).where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
                       .values(revoked_at=now()))
         self.per_account.reset("pw:" + user_id)
@@ -162,6 +171,10 @@ class Auth:
         if not token:
             raise ended
         with self.db.tx() as s:
+            owner = s.scalar(select(RefreshToken.user_id).where(RefreshToken.token_hash == _sha(token)))
+            if owner is None or s.scalar(select(User.id).where(User.id == owner).with_for_update()) is None:
+                raise ended
+            # The lock serialises this with a password change, which revokes every token it can see.
             # The conditional update decides the winner when the same token is presented concurrently.
             won = s.execute(update(RefreshToken).where(
                 RefreshToken.token_hash == _sha(token), RefreshToken.used_at.is_(None),

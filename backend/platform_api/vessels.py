@@ -50,8 +50,9 @@ def vessel_json(v: Vessel) -> dict:
     return {**v.spec, "id": v.id, "createdAt": iso(v.created_at), "updatedAt": iso(v.updated_at)}
 
 
-def owned_vessel(s, owner: str, vessel_id: str) -> Vessel:
-    v = s.scalar(select(Vessel).where(Vessel.id == vessel_id, Vessel.owner_id == owner))
+def owned_vessel(s, owner: str, vessel_id: str, lock: bool = False) -> Vessel:
+    q = select(Vessel).where(Vessel.id == vessel_id, Vessel.owner_id == owner)
+    v = s.scalar(q.with_for_update() if lock else q)
     if v is None:
         raise not_found("Vessel")
     return v
@@ -90,7 +91,7 @@ def put_vessel(vessel_id: str, body: VesselInput, user: CurrentUser, request: Re
 @router.delete("/{vessel_id}", status_code=204)
 def delete_vessel(vessel_id: str, user: CurrentUser, request: Request):
     with request.app.state.db.tx() as s:
-        v = owned_vessel(s, user.id, vessel_id)
+        v = owned_vessel(s, user.id, vessel_id, lock=True)      # no voyage can start using it meanwhile
         if s.scalar(select(Voyage.id).where(Voyage.vessel_id == v.id).limit(1)):
             raise ApiError(409, "CONFLICT", "This vessel is used by a voyage and cannot be deleted.")
         s.delete(v)

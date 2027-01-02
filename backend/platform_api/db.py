@@ -144,6 +144,7 @@ class Alert(Base):
     voyage_id: Mapped[str] = _ref("voyages.id", index=False)
     type: Mapped[str] = mapped_column(String(16))
     severity: Mapped[str] = mapped_column(String(16))
+    magnitude: Mapped[float | None]             # how far past its baseline, in alert steps (monitoring.Finding)
     title: Mapped[str]
     message: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(default=now)
@@ -159,7 +160,8 @@ class Alert(Base):
 class Database:
     def __init__(self, url: str):
         sqlite = url.startswith("sqlite")
-        self.engine = create_engine(url, pool_pre_ping=not sqlite, **({} if sqlite else {"pool_size": 10}))
+        self.engine = create_engine(url, pool_pre_ping=not sqlite, hide_parameters=True,       # errors are logged
+                                    **({} if sqlite else {"pool_size": 10}))
         if sqlite:
             @event.listens_for(self.engine, "connect")
             def _pragmas(conn, _):

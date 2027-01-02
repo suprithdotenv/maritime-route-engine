@@ -19,6 +19,7 @@ router = APIRouter()
 WAVE_RISE_M, WIND_RISE_MS, GALE_MS, RISK_RISE = 1.5, 5, 17.2, 10        # 17.2 m/s is Beaufort 8
 ETA_WARNING_H, ETA_CRITICAL_H = 6, 24
 OFF_ROUTE_NM, FAR_OFF_ROUTE_NM = 25, 100
+COVERAGE_DROP = 0.1
 REPORT_FRESH = timedelta(hours=6)       # an older report is carried along the route and marked ESTIMATED
 MIN_USABLE_SPEED_KN = 3                 # slower reports (drifting) say nothing about the rest of the voyage
 SEVERITY = ("INFO", "WARNING", "CRITICAL")
@@ -33,6 +34,7 @@ class State(NamedTuple):
     risk_class: str | None
     security: int
     eta: datetime
+    coverage: float = 1.0       # share of the route ahead with a forecast
 
 
 class Finding(NamedTuple):
@@ -40,60 +42,78 @@ class Finding(NamedTuple):
     severity: str
     title: str
     message: str
+    magnitude: float = 0        # distance past the baseline in alert steps; one more step raises a new alert
 
 
 # ------------------------------------------------------------------- alert rules
-def evaluate(current: State, plan: State, previous: State | None, limit: float | None):
-    """(findings, evaluated types). The baseline is the plan for the route still ahead, so a slow deterioration is
-    noticed; values the plan lacked fall back to the previous check. Only evaluated types may have earlier alerts
-    closed: missing data never means all clear."""
+def evaluate(current: State, plan: State, previous: State | None, limit: float | None, reported: bool = True):
+    """(findings, types whose earlier alert may be closed when there is no finding).
+
+    The baseline is the plan for the route still ahead, so a slow deterioration is noticed; values the plan lacked fall
+    back to the previous check. Missing data never means all clear: weather and risk alerts close only while waves and
+    wind are both known and the forecast covers about as much as before, and delay or security alerts only on a fresh
+    position report."""
     def base(attr):
         v = getattr(plan, attr)
         return v if v is not None else getattr(previous, attr, None)
 
-    out, evaluated = [], {"SECURITY", "ETA", "DATA"}
-    if current.wave_m is not None or current.wind_ms is not None:
-        evaluated.add("WEATHER")
-        wave, wind = base("wave_m"), base("wind_ms")
-        if current.wave_m is not None and limit is not None and current.wave_m > limit:
-            out.append(Finding("WEATHER", "CRITICAL", "Waves above the vessel limit",
-                               f"Forecast waves ahead reach {current.wave_m:.1f} m. The vessel limit is {limit:.1f} m."))
-        elif current.wave_m is not None and wave is not None and current.wave_m - wave >= WAVE_RISE_M:
-            out.append(Finding("WEATHER", "WARNING", "Sea state has worsened",
-                               f"Forecast waves ahead reach {current.wave_m:.1f} m. The earlier forecast had "
-                               f"{wave:.1f} m."))
-        elif current.wind_ms is not None and current.wind_ms >= GALE_MS and wind is not None \
-                and current.wind_ms - wind >= WIND_RISE_MS:
-            out.append(Finding("WEATHER", "WARNING", "Gale force wind ahead",
-                               f"Forecast wind ahead reaches {current.wind_ms:.0f} m/s. The earlier "
-                               f"forecast had {wind:.0f} m/s."))
-    elif plan.wave_m is not None or plan.wind_ms is not None:
+    out, closable = [], {"DATA"}
+    seen = previous.coverage if previous else plan.coverage
+    if current.wave_m is not None and current.wind_ms is not None and current.coverage >= seen - COVERAGE_DROP:
+        closable |= {"WEATHER", "RISK"} if current.risk is not None else {"WEATHER"}
+    if reported:
+        closable |= {"SECURITY", "ETA"}
+
+    weather = []        # (severity, title, message, steps)
+    wave, wind = base("wave_m"), base("wind_ms")
+    if current.wave_m is not None and limit is not None and current.wave_m > limit:
+        weather.append(("CRITICAL", "Waves above the vessel limit",
+                        f"Forecast waves ahead reach {current.wave_m:.1f} m. The vessel limit is {limit:.1f} m.",
+                        (current.wave_m - limit) / WAVE_RISE_M))
+    elif current.wave_m is not None and wave is not None and current.wave_m - wave >= WAVE_RISE_M:
+        weather.append(("WARNING", "Sea state has worsened",
+                        f"Forecast waves ahead reach {current.wave_m:.1f} m. The earlier forecast had {wave:.1f} m.",
+                        (current.wave_m - wave) / WAVE_RISE_M))
+    if current.wind_ms is not None and current.wind_ms >= GALE_MS and wind is not None \
+            and current.wind_ms - wind >= WIND_RISE_MS:
+        weather.append(("WARNING", "Gale force wind ahead",
+                        f"Forecast wind ahead reaches {current.wind_ms:.0f} m/s. The earlier forecast had {wind:.0f} m/s.",
+                        (current.wind_ms - wind) / WIND_RISE_MS))
+    if weather:     # the wave finding, the more severe one, comes first
+        out.append(Finding("WEATHER", weather[0][0], weather[0][1], " ".join(w[2] for w in weather),
+                           sum(w[3] for w in weather)))
+
+    lost = [name for name, attr in (("wave", "wave_m"), ("wind", "wind_ms"))
+            if getattr(current, attr) is None and base(attr) is not None]
+    if lost:
         out.append(Finding("DATA", "WARNING", "Forecast no longer available",
-                           "The plan used a weather forecast, but none could be obtained for the remaining route."))
+                           f"The {' and '.join(lost)} forecast used earlier could not be obtained for the remaining route. "
+                           "Open weather alerts stay open.", len(lost)))
     if current.risk is not None:
-        evaluated.add("RISK")
         risk = base("risk")
         if current.risk_class == "SEVERE":
             out.append(Finding("RISK", "CRITICAL", "Severe risk ahead",
-                               f"Predicted risk on the remaining route is {current.risk:.0f} of 100 (SEVERE)."))
+                               f"Predicted risk on the remaining route is {current.risk:.0f} of 100 (SEVERE).",
+                               current.risk / RISK_RISE))
         elif risk is not None and current.risk - risk >= RISK_RISE:
             out.append(Finding("RISK", "WARNING", "Risk has increased",
-                               f"Predicted risk on the remaining route is {current.risk:.0f} of 100, up from {risk:.0f}."))
+                               f"Predicted risk on the remaining route is {current.risk:.0f} of 100, up from {risk:.0f}.",
+                               (current.risk - risk) / RISK_RISE))
     if current.security > plan.security:
         out.append(Finding("SECURITY", "CRITICAL" if current.security >= 4 else "WARNING", "Security level has increased",
                            f"The highest security level on the remaining route is now {current.security}, planned with "
-                           f"{plan.security}."))
+                           f"{plan.security}.", current.security))
     late = (current.eta - plan.eta).total_seconds() / 3600
     if late >= ETA_WARNING_H:
         out.append(Finding("ETA", "CRITICAL" if late >= ETA_CRITICAL_H else "WARNING", "Arrival is delayed",
-                           f"Estimated arrival is {int(late)} hours later than planned."))
-    return out, evaluated
+                           f"Estimated arrival is {int(late)} hours later than planned.", late / ETA_CRITICAL_H))
+    return out, closable
 
 
 def off_route(nm: float) -> list[Finding]:
     return [] if nm < OFF_ROUTE_NM else [Finding(
         "OFF_ROUTE", "CRITICAL" if nm >= FAR_OFF_ROUTE_NM else "WARNING", "Vessel is off the planned route",
-        f"The reported position is {nm:.0f} nm from the selected route.")]
+        f"The reported position is {nm:.0f} nm from the selected route.", nm / FAR_OFF_ROUTE_NM)]
 
 
 def changes(current: State, before: State, since: str) -> list[str]:
@@ -114,21 +134,25 @@ def changes(current: State, before: State, since: str) -> list[str]:
     return out
 
 
-def apply_findings(s, voyage_id: str, findings: list[Finding], evaluated: set[str], at: datetime):
-    """One unresolved alert per type. It is replaced only by a more severe one and closed once evaluated as gone."""
+def apply_findings(s, voyage_id: str, findings: list[Finding], closable: set[str], at: datetime):
+    """One unresolved alert per type. A more severe condition, or one worse by a full step, replaces it with a new
+    unacknowledged alert. It is closed once a check that could see the condition no longer finds it."""
     for kind in TYPES:
         f = next((x for x in findings if x.type == kind), None)
-        if f is None and kind not in evaluated:
+        if f is None and kind not in closable:
             continue
         current = s.scalar(select(Alert).where(Alert.voyage_id == voyage_id, Alert.type == kind,
                                                Alert.resolved_at.is_(None)))
-        if f and current and SEVERITY.index(current.severity) >= SEVERITY.index(f.severity):
-            continue
+        if f and current:
+            rise = SEVERITY.index(f.severity) - SEVERITY.index(current.severity)
+            if rise < 0 or (rise == 0 and f.magnitude < (current.magnitude or 0) + 1):
+                continue
         if current:
             current.resolved_at = at
             s.flush()
         if f:
             s.add(Alert(voyage_id=voyage_id, type=kind, severity=f.severity, title=f.title, message=f.message,
+                        magnitude=f.magnitude,
                         created_at=at))
             s.flush()
 
@@ -170,8 +194,9 @@ class Monitor:
                             .order_by(Position.reported_at.desc(), Position.created_at.desc()).limit(1))
             prev = s.scalar(select(Snapshot).where(Snapshot.voyage_id == v.id).order_by(Snapshot.at.desc()).limit(1))
             departed = max(v.started_at, parse(v.input["departureTime"]))
+            last_speed = last.speed_kn if last and (last.speed_kn or 0) >= MIN_USABLE_SPEED_KN else None
         route, speed = Route(candidate["coordinates"]), inputs["speedKn"]
-        point, along, reported = _fix(route, speed, last, departed, at)
+        point, along, reported = _fix(route, last_speed or speed, last, departed, at)
         ahead = [point] if reported else []
         ahead += route.slice(along, route.length_nm) if route.length_nm - along > 0.1 else [route.points[-1]]
         doc = {"id": new_id(), "at": iso(at), "position": {"lon": round(point[0], 6), "lat": round(point[1], 6),
@@ -181,21 +206,23 @@ class Monitor:
                     "fuelRemainingT": 0.0, "eta": iso(at), "sources": [], "changes": [
                         "The vessel is at the end of the route. Complete the voyage." if reported else
                         "The vessel is at the end of the route by dead reckoning. Report a position or complete the voyage."]}
-            findings, evaluated = [], set()
+            findings, closable = [], set()
         else:
-            ev = self.evaluator.evaluate([("remaining", ahead)], inputs["vessel"], inputs["loadFactor"], speed, at,
+            under_way = at if reported else max(at, departed)       # not yet departed: conditions for the departure
+            ev = self.evaluator.evaluate([("remaining", ahead)], inputs["vessel"], inputs["loadFactor"], speed, under_way,
                                          client_ip, time.monotonic())
             r = ev["routes"][0]
-            made_good = last.speed_kn if reported and (last.speed_kn or 0) >= MIN_USABLE_SPEED_KN else speed
             risk = r["risk"] or {}
             state = State(r["weather"]["maxWaveHeightM"], r["weather"]["maxWindSpeedMs"], risk.get("score"),
                           risk.get("classification"), r["security"]["maxLevel"],
-                          at + timedelta(hours=r["distanceNm"] / made_good))
+                          under_way + timedelta(hours=r["distanceNm"] / (last_speed or speed)),
+                          r["weather"]["coverage"])
             planned = _planned(candidate, along)
             p = prev.document if prev else None
-            before = State(p["maxWaveHeightM"], p["maxWindSpeedMs"], p["riskScore"], None, 0, parse(p["eta"])) \
+            before = State(p["maxWaveHeightM"], p["maxWindSpeedMs"], p["riskScore"], None, 0, parse(p["eta"]),
+                           next((x["coverage"] or 0 for x in p["sources"] if x["kind"] == "WEATHER_OCEAN"), 0)) \
                 if p and p["sources"] else None
-            findings, evaluated = evaluate(state, planned, before, inputs["vessel"]["maxWaveHeightM"])
+            findings, closable = evaluate(state, planned, before, inputs["vessel"]["maxWaveHeightM"], reported)
             doc |= {"remainingNm": r["distanceNm"], "riskScore": state.risk, "maxWaveHeightM": state.wave_m,
                     "maxWindSpeedMs": state.wind_ms, "fuelRemainingT": r["fuel"] and r["fuel"]["valueT"],
                     "eta": iso(state.eta), "sources": ev["sources"],
@@ -203,7 +230,9 @@ class Monitor:
         with self.db.tx() as s:
             v = _active(s, owner, voyage_id, lock=True)     # it may have been completed meanwhile
             s.add(Snapshot(id=doc["id"], voyage_id=v.id, at=at, document=doc))
-            apply_findings(s, v.id, findings, evaluated, at)
+            # A check that started later may have finished first: its alerts are the current ones.
+            if not s.scalar(select(Snapshot.id).where(Snapshot.voyage_id == v.id, Snapshot.at > at).limit(1)):
+                apply_findings(s, v.id, findings, closable, at)
             v.monitor_claimed_at = at
         return doc
 
@@ -234,11 +263,15 @@ def _planned(candidate: dict, along_nm: float) -> State:
         if end > along_nm:
             ahead.append(seg)
 
+    known = sum(x["distanceNm"] * 0.5 * ((x["conditions"]["waveHeightM"] is not None)
+                                         + (x["conditions"]["windSpeedMs"] is not None)) for x in ahead)
+
     def top(key):
         return max((x["conditions"][key] for x in ahead if x["conditions"][key] is not None), default=None)
     risk = candidate["risk"] or {}
     return State(top("waveHeightM"), top("windSpeedMs"), risk.get("score"), risk.get("classification"),
-                 max((x["securityLevel"] for x in ahead), default=0), parse(candidate["eta"]))
+                 max((x["securityLevel"] for x in ahead), default=0), parse(candidate["eta"]),
+                 known / (sum(x["distanceNm"] for x in ahead) or 1))
 
 
 # ------------------------------------------------------------------- endpoints

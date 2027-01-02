@@ -77,8 +77,11 @@ def test_alert_rules(change, kind, severity):
 
 def test_no_alert_below_thresholds_and_missing_data_closes_nothing():
     assert evaluate(state(wave_m=3.4, wind_ms=17, risk=29), state(), None, 6)[0] == []
-    _, evaluated = evaluate(state(wave_m=None, wind_ms=None, risk=None), state(), None, 6)
-    assert not evaluated & {"WEATHER", "RISK"}
+    for gap in ({"wave_m": None, "wind_ms": None, "risk": None}, {"wave_m": None}, {"wind_ms": None}, {"coverage": 0.8}):
+        assert not evaluate(state(**gap), state(), None, 6)[1] & {"WEATHER", "RISK"}
+    assert evaluate(state(), state(), None, 6)[1] >= {"WEATHER", "RISK", "ETA", "SECURITY"}
+    assert not evaluate(state(), state(), None, 6, reported=False)[1] & {"ETA", "SECURITY"}
+    assert [f.type for f in evaluate(state(wave_m=None), state(), None, 6)[0]] == ["DATA"]
     assert evaluate(state(wave_m=4), state(wave_m=None), state(wave_m=2), 6)[0][0].type == "WEATHER"
     assert [len(off_route(x)) for x in (24, 25)] == [0, 1] and off_route(100)[0].severity == "CRITICAL"
 

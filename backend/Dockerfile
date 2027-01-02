@@ -13,4 +13,4 @@ EXPOSE 8081
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
     CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8081/ready', timeout=4)"]
 # One worker: limits and compute slots live in memory. X-Forwarded-For is believed only from FORWARDED_ALLOW_IPS.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn platform_api.main:create_app --factory --host 0.0.0.0 --port 8081 --proxy-headers --no-access-log"]
+CMD ["sh", "-c", "python -m platform_api.migrate && exec uvicorn platform_api.main:create_app --factory --host 0.0.0.0 --port 8081 --proxy-headers --no-access-log"]

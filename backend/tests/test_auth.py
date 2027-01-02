@@ -1,8 +1,16 @@
+import json
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import jwt
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.exc import OperationalError, StatementError
 
-from conftest import PASSWORD, Api
+from conftest import PASSWORD, VESSEL, Api, voyage_body
+from platform_api.db import User
 from platform_api.main import PREFIX, create_app
 from platform_api.config import Settings
 
@@ -34,6 +42,18 @@ def test_account_is_throttled_even_with_the_right_password(api):
         assert login(api.http, "nope").status_code == 401
     r = login(api.http)
     assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+
+
+def test_a_stranger_cannot_lock_the_owner_out(app, api):
+    stranger = TestClient(app, base_url="https://testserver", client=("203.0.113.9", 1))
+    assert [login(stranger, "nope").status_code for _ in range(9)][-1] == 429
+    assert login(api.http).status_code == 200
+
+
+def test_guessing_from_many_addresses_hits_a_ceiling(make_app):
+    app = make_app(login_account_ceiling=3)
+    codes = [login(TestClient(app, client=(f"203.0.113.{i}", 1)), "nope").status_code for i in range(4)]
+    assert codes == [401, 401, 401, 429]
 
 
 def test_address_is_throttled(make_app):
@@ -81,7 +101,7 @@ def test_forged_tokens_are_rejected(api, claims, key, alg):
 def test_every_endpoint_needs_a_session(app):
     http, seen = TestClient(app), 0
     for path, methods in app.openapi()["paths"].items():
-        if path.startswith(A):
+        if path.startswith(A) or path == PREFIX + "/health":
             continue
         for m in methods:
             r = http.request(m, path.replace("{", "").replace("}", ""), json={})
@@ -135,3 +155,63 @@ def test_users_are_isolated(app, api, trip):
         other(m, f"/voyages/{vid}{p}", b, 404)
     other("GET", "/vessels/" + trip.vessel["id"], expect=404)
     assert other("GET", "/voyages")["total"] == 0 and other("GET", "/dashboard")["counts"]["voyages"] == 0
+
+
+def test_hostile_text_is_refused_and_secrets_stay_out_of_the_log(app, api, caplog):
+    for body in ({"displayName": "a\x00b"}, {"displayName": "\ud800"}):
+        r = api.http.patch(PREFIX + "/me", content=json.dumps(body), headers=api.headers)
+        assert r.status_code == 400, r.text
+    for path in ("/vessels/%00", "/voyages?status=%00"):
+        assert api.http.get(PREFIX + path, headers=api.headers).status_code in (400, 404)
+    with pytest.raises(StatementError) as x, app.state.db.tx() as s:
+        s.add(User(email="a@example.com", password_hash="$argon2id$secret", display_name="x", priorities={}))
+    assert "secret" not in str(x.value)
+
+
+def test_database_outage_is_503(app, api):
+    def down(*_):
+        raise OperationalError("x", {}, Exception())
+    event.listen(app.state.db.engine, "before_cursor_execute", down)
+    r = api.http.get(PREFIX + "/me", headers=api.headers)
+    event.remove(app.state.db.engine, "before_cursor_execute", down)
+    assert r.status_code == 503 and r.headers["retry-after"]
+
+
+def test_public_health(app, stub):
+    r = TestClient(app).get(PREFIX + "/health")
+    assert r.json() == {"status": "ok", "database": "UP", "mlService": "UP"}
+
+
+postgres_only = pytest.mark.skipif("TEST_DATABASE_URL" not in os.environ, reason="needs row locks")
+
+
+@postgres_only
+def test_no_session_survives_a_password_change(app, api):
+    for i in range(5):
+        stop, latest = threading.Event(), [api.http.cookies["viq_refresh"]]
+
+        def rotate():
+            while not stop.is_set():
+                http = TestClient(app, base_url="https://testserver", cookies={"viq_refresh": latest[0]})
+                if http.post(A + "/refresh").status_code != 200:
+                    return
+                latest[0] = http.cookies["viq_refresh"]
+        t = threading.Thread(target=rotate)
+        t.start()
+        old, new = (PASSWORD, "n" * 12) if i % 2 == 0 else ("n" * 12, PASSWORD)
+        api("POST", "/me/password", {"currentPassword": old, "newPassword": new}, 204)
+        stop.set()
+        t.join()
+        assert TestClient(app, base_url="https://testserver", cookies={"viq_refresh": latest[0]}).post(
+            A + "/refresh").status_code == 401
+        assert login(api.http, new).status_code == 200
+
+
+@postgres_only
+def test_deleting_a_vessel_while_creating_a_voyage(api):
+    for _ in range(15):
+        v = api("POST", "/vessels", VESSEL, 201)["id"]
+        with ThreadPoolExecutor(2) as pool:
+            a = pool.submit(api.http.delete, f"{PREFIX}/vessels/{v}", headers=api.headers)
+            b = pool.submit(api.http.post, f"{PREFIX}/voyages", json=voyage_body(v), headers=api.headers)
+        assert (a.result().status_code, b.result().status_code) in ((204, 400), (409, 201))

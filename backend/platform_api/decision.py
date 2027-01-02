@@ -36,6 +36,7 @@ class Option:
     risk_class: str | None = None
     max_wave_m: float | None = None
     coverage: float = 0.0
+    wave_coverage: float = 0.0
     security_level: int = 0
     high_risk_areas: tuple[str, ...] = field(default_factory=tuple)
 
@@ -60,7 +61,8 @@ def decide(options: list[Option], priorities: dict, vessel_max_wave_m: float | N
     warnings: list[str] = []
     broken = {o.id: _violations(o, vessel_max_wave_m) for o in options}
     feasible = [o for o in options if not broken[o.id]]
-    uneven = max(o.coverage for o in options) - min(o.coverage for o in options) > COVERAGE_GAP
+    uneven = any(max(x) - min(x) > COVERAGE_GAP for x in
+                 ([o.coverage for o in options], [o.wave_coverage for o in options]))
     if uneven:
         warnings.append("Forecast coverage differs between the routes, so safety is compared on the upper end of each "
                         "risk range.")
@@ -185,7 +187,10 @@ def _recommend(ranked, limit, validated, warnings, uneven) -> dict:
     if limit is None:
         cautions.append("The vessel has no wave height limit on record, so sea state was not checked against one.")
     elif best.max_wave_m is None:
-        cautions.append("The vessel's wave height limit could not be checked.")
+        cautions.append("The vessel's wave height limit could not be checked: no wave forecast is available.")
+    elif best.wave_coverage < 0.995:
+        cautions.append(f"Wave height is unknown for {max(1, (1 - best.wave_coverage) * 100):.0f}% of this route, so the "
+                        "vessel's limit was not checked there.")
     if others and top.score["total"] - others[0].score["total"] < CLOSE_SCORE:
         cautions.append(f"This is a close decision: '{others[0].option.label}' scores within {CLOSE_SCORE:.0f} points.")
     if best.risk is not None and not validated:
@@ -214,9 +219,9 @@ def _compare(best, other, uneven) -> tuple[list[str], list[str]]:
 
 
 def _confidence(ranked, validated, uneven) -> str:
-    """LOW without risk predictions or with forecasts for under half a route. HIGH only with validated models, at least
+    """LOW without risk predictions or with forecasts (waves alone included) for under half a route. HIGH only with validated models, at least
     80% coverage and a runner-up clearly behind with a separate risk interval. Uneven coverage lowers it one level."""
-    coverage = min(r.option.coverage for r in ranked)
+    coverage = min(min(r.option.coverage, r.option.wave_coverage) for r in ranked)
     if coverage < 0.5 or any(r.option.risk is None for r in ranked):
         return "LOW"
     level = 1

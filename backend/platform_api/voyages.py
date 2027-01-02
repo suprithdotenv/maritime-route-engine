@@ -5,7 +5,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Body as JsonBody, Query, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import Field, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from .auth import CurrentUser
 from .common import ApiError, Body, Priorities, UtcTime, invalid, invalid_state, iso, not_found, now, parse
@@ -107,7 +107,7 @@ def page_of(s, owner: str, status: str | None, page: int, size: int) -> tuple[li
 
 def _check(s, owner: str, body: VoyageInput, check_departure: bool):
     try:
-        owned_vessel(s, owner, body.vessel_id)
+        owned_vessel(s, owner, body.vessel_id, lock=True)
     except ApiError:
         raise invalid("vesselId", "is not one of your vessels") from None
     if check_departure and not now() - timedelta(days=1) <= body.departure_time <= now() + timedelta(days=730):
@@ -210,9 +210,16 @@ def start_voyage(voyage_id: str, user: CurrentUser, request: Request):
         v = owned_voyage(s, user.id, voyage_id, lock=True)
         require(v, "ACTIVE")
         _current(s, v, s.get(Plan, v.selected_plan_id))
+        if parse(v.input["departureTime"]) > now() + timedelta(days=2):
+            raise invalid_state("The planned departure is more than two days away, so this plan's forecast would not match. "
+                                "Change the departure time and plan again.")
         v.status, v.started_at, v.updated_at = "ACTIVE", now(), now()
         s.flush()
         return voyage_json(s, v)
+
+
+def _close_alerts(s, v: Voyage):
+    s.execute(update(Alert).where(Alert.voyage_id == v.id, Alert.resolved_at.is_(None)).values(resolved_at=now()))
 
 
 @router.post("/{voyage_id}/complete")
@@ -224,6 +231,7 @@ def complete_voyage(voyage_id: str, user: CurrentUser, request: Request, body: C
         if body.actual_arrival and body.actual_arrival > now() + timedelta(minutes=5):
             raise invalid("actualArrival", "must not be in the future")
         v.status, v.completed_at, v.updated_at = "COMPLETED", now(), now()
+        _close_alerts(s, v)
         v.actual_fuel_t, v.actual_arrival = body.actual_fuel_t, body.actual_arrival
         s.flush()
         return voyage_json(s, v)
@@ -235,5 +243,6 @@ def cancel_voyage(voyage_id: str, user: CurrentUser, request: Request):
         v = owned_voyage(s, user.id, voyage_id, lock=True)
         require(v, "CANCELLED")
         v.status, v.updated_at = "CANCELLED", now()
+        _close_alerts(s, v)
         s.flush()
         return voyage_json(s, v)

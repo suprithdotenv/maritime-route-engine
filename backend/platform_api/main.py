@@ -13,7 +13,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError, SQLAlchemyError
 from starlette.exceptions import HTTPException
 
 from . import areas, auth, monitoring, planning, vessels, voyages
@@ -63,6 +63,8 @@ class Edge:
             more = m.get("more_body", False)
             too_large = len(body) > self.max_body
         try:
+            if "\x00" in scope["path"] or b"%00" in scope["query_string"]:
+                return await error(404, "NOT_FOUND", "Not found.")(scope, receive, reply)
             if too_large:
                 return await error(413, "VALIDATION_ERROR", "The request body is too large.")(scope, receive, reply)
             done = False
@@ -96,7 +98,16 @@ def _invalid(_, e: RequestValidationError):
         message = x["msg"].removeprefix("Value error, ")
         fields[".".join(loc) or "body"] = message[:1].lower() + message[1:]
     first = next(iter(fields.items()))
-    return error(400, "VALIDATION_ERROR", f"{first[0]}: {first[1]}.", {"fields": fields})
+    text_ = f"{first[0]}: {first[1]}.".encode("utf-8", "replace").decode()
+    return error(400, "VALIDATION_ERROR", text_,
+                 {"fields": {k.encode("utf-8", "replace").decode(): v for k, v in fields.items()}})
+
+
+def _database(_, e: SQLAlchemyError):
+    if isinstance(e, IntegrityError):
+        return error(409, "CONFLICT", "Something else changed at the same time. Reload and try again.")
+    log.error("Database unavailable: %s", type(e).__name__)
+    return error(503, "INTERNAL", "The service is temporarily unavailable.", retry_after=5)
 
 
 def _http(_, e: HTTPException):
@@ -143,6 +154,14 @@ class Status:
 
 
 system = APIRouter()
+
+
+@system.get("/health")
+def health(request: Request):
+    """Public and coarse: for deployment checks."""
+    states = {s["name"]: s["state"] for s in request.app.state.status.services()}
+    return JSONResponse({"status": "ok" if states["database"] == "UP" else "unavailable", "database": states["database"],
+                         "mlService": states["ml-service"]}, 200 if states["database"] == "UP" else 503)
 
 
 @system.get("/security/areas")
@@ -211,5 +230,7 @@ def create_app(settings: Settings | None = None, engine: RouteEngine | None = No
     app.add_exception_handler(ApiError, lambda _, e: error(e.status, e.code, e.message, e.details, e.retry_after))
     app.add_exception_handler(RequestValidationError, _invalid)
     app.add_exception_handler(HTTPException, _http)
+    for kind in (IntegrityError, OperationalError, InterfaceError):
+        app.add_exception_handler(kind, _database)
     app.add_middleware(Edge, max_body=settings.max_body_bytes)
     return app

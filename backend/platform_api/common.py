@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 
@@ -45,11 +45,22 @@ class Body(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid", allow_inf_nan=False,
                               str_strip_whitespace=True)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _storable_text(cls, data):
+        for k, v in data.items() if isinstance(data, dict) else ():
+            if isinstance(v, str) and ("\x00" in v or any("\ud800" <= c <= "\udfff" for c in v)):
+                raise ValueError(f"{k} contains characters that are not allowed")
+        return data
+
 
 def _utc(v: datetime) -> datetime:
     if v.tzinfo is None:
         raise ValueError("must include a time zone, for example 2027-01-02T06:00:00Z")
-    return v.astimezone(timezone.utc)
+    try:
+        return v.astimezone(timezone.utc)
+    except OverflowError:
+        raise ValueError("is out of range") from None
 
 
 UtcTime = Annotated[datetime, AfterValidator(_utc)]

@@ -58,12 +58,12 @@ IMO numbers are check-digit validated.
 | GET | `/voyages/{id}/plans/{planId}` | `Plan` |
 | POST | `/voyages/{id}/rescore` | `{priorities}` → a new immutable `Plan` (new id, becomes `latestPlan`) re-ranked from stored predictions, no external calls |
 | POST | `/voyages/{id}/select` | `{planId,candidateId,acknowledgeLimitations:true,overrideReason?}`; the reason is required if the choice is not the recommendation, which includes infeasible candidates |
-| POST | `/voyages/{id}/start` | ROUTE_SELECTED → ACTIVE |
+| POST | `/voyages/{id}/start` | ROUTE_SELECTED → ACTIVE; 409 when the planned departure is more than two days away |
 | POST | `/voyages/{id}/positions` | `{lon,lat,reportedAt,speedKn?}`; master-reported, not AIS |
 | POST | `/voyages/{id}/monitor` | re-evaluates the remaining route now → `MonitoringSnapshot` (also scheduled) |
 | GET | `/voyages/{id}/monitoring` | `{snapshots:[MonitoringSnapshot],positions:[…],alerts:[Alert]}` |
 | POST | `/voyages/{id}/complete`, `/cancel` | `complete` accepts `{actualFuelT?,actualArrival?}` (future training data) |
-| GET | `/alerts?unacknowledged=true` · POST `/alerts/{id}/acknowledge` | across the user's voyages |
+| GET | `/alerts?unacknowledged=true` · POST `/alerts/{id}/acknowledge` | across the user's voyages; ending a voyage resolves its alerts |
 | GET | `/dashboard` | `{activeVoyages:[VoyageSummary],recentVoyages:[VoyageSummary],openAlerts:[Alert],counts:{vessels,voyages,active,alerts}}` |
 
 `VoyageSummary = {id,name,vesselId,vesselName,origin,destination,departureTime,status,selectedCandidateLabel,distanceNm,riskScore,fuelT,openAlerts,updatedAt}`
@@ -77,7 +77,7 @@ PlanCandidate = { id, label, rank, recommended, feasible, violations:[string], c
   distanceNm, durationHours, eta, passages:[{id,name}],
   fuel: {valueT,lowT,highT,co2T,method}|null,  cost:{fuelUsd,operatingUsd,totalUsd}|null,
   risk: {score,low,high,classification:"LOW"|"MODERATE"|"HIGH"|"SEVERE"}|null,
-  weather: {coverage(0–1),maxWaveHeightM,maxWindSpeedMs,maxGustMs,minVisibilityM,maxCurrentMs},   # null values when unavailable
+  weather: {coverage(0–1),waveCoverage(0–1),maxWaveHeightM,maxWindSpeedMs,maxGustMs,minVisibilityM,maxCurrentMs},   # null values when unavailable
   security: {maxLevel(0–4),areas:[{id,name,level,distanceNm}]},
   score: {total(0–100, higher is better),components:[{key:"safety"|"fuel"|"time"|"cost",weight,value,contribution,detail}]},
   explanation:[string], segments:[Segment], warnings:[string] }
@@ -87,17 +87,20 @@ Segment = { index,start:[lon,lat],end:[lon,lat],coordinates:[[lon,lat]],distance
 DataSource = { kind:"ROUTING"|"WEATHER_OCEAN"|"SECURITY"|"RISK_MODEL"|"FUEL_MODEL", provider, status:DataStatus, retrievedAt, validUntil, coverage, attribution, note }
 ModelInfo = { name, version, trainingData:"SYNTHETIC"|"OBSERVED", trainedAt, validated:false, notice }
 MonitoringSnapshot = { id, at, position:{lon,lat,source:"REPORTED"|"ESTIMATED"}, remainingNm, riskScore, maxWaveHeightM, maxWindSpeedMs, fuelRemainingT, eta, sources:[DataSource], changes:[string] }
-Alert = { id, voyageId, voyageName, type:"WEATHER"|"RISK"|"SECURITY"|"ETA"|"OFF_ROUTE"|"DATA", severity:"INFO"|"WARNING"|"CRITICAL", title, message, createdAt, acknowledgedAt }
+Alert = { id, voyageId, voyageName, type:"WEATHER"|"RISK"|"SECURITY"|"ETA"|"OFF_ROUTE"|"DATA", severity:"INFO"|"WARNING"|"CRITICAL", title, message, createdAt, acknowledgedAt, resolvedAt }   # one unresolved alert per type
 ```
 
 ### Reference and system
 - `GET /security/areas` → `{items:[{id,name,level(0–4),category,summary,guidance,geometry:GeoJSON,source,sourceUrl,publishedAt,reviewedAt,status:DataStatus,approximate:bool}],sources:[DataSource]}`
 - `GET /system/status` → `{services:[{name:"route-engine"|"ml-service"|"database"|"weather"|"security-feed",state:"UP"|"DEGRADED"|"DOWN"|"DISABLED",detail,checkedAt}]}`
+- `GET /health` (public) → `{status,database,mlService}`, 503 without a database.
 - `/live`, `/ready` (not proxied publicly). OpenAPI at `/docs` outside production.
 
 ### Error codes
 `VALIDATION_ERROR` 400 · `UNAUTHENTICATED` 401 · `FORBIDDEN` 403 · `NOT_FOUND` 404 · `CONFLICT`/`INVALID_STATE` 409 ·
-`NO_FEASIBLE_ROUTE` 422 (engine reason in details) · `RATE_LIMITED` 429 · `ROUTE_ENGINE_BUSY`/`ROUTE_ENGINE_UNAVAILABLE` 503.
+`NO_FEASIBLE_ROUTE` 422 (engine reason in details) · `RATE_LIMITED` 429 · `ROUTE_ENGINE_BUSY`/`ROUTE_ENGINE_UNAVAILABLE` 503 ·
+`INTERNAL` 500, or 503 when the database is unavailable. Other 4xx (405, 413) use `VALIDATION_ERROR`. Errors from nginx itself
+(502, 504, an oversized or malformed request) are HTML: clients must go by the status.
 
 ### Degraded behaviour
 Without the route engine no plan can be made (503). Without weather: predictions run with nulls, coverage 0, and the
