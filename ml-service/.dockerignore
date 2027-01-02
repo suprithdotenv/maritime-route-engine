@@ -1,0 +1,6 @@
+*
+!requirements.txt
+!voyageiq_ml/
+!artifacts/
+**/__pycache__/
+**/*.pyc

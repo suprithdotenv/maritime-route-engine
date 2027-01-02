@@ -1,0 +1,511 @@
+{
+  "risk": {
+    "name": "voyageiq-segment-risk",
+    "version": "1.0.0",
+    "training_data": "SYNTHETIC",
+    "validated": false,
+    "trained_at": "2027-01-02T06:18:08Z",
+    "notice": "Trained on SYNTHETIC data generated from physics and engineering assumptions. Not validated against real voyages. Decision support only; the master decides.",
+    "target": "Segment risk index, 0-100",
+    "algorithm": "scikit-learn HistGradientBoostingRegressor: squared error for the value. Interval: outcome quantiles by score and missing-input pattern, non-decreasing, plus conformal offsets",
+    "parameters": {
+      "max_iter": 160,
+      "learning_rate": 0.08,
+      "max_leaf_nodes": 24,
+      "min_samples_leaf": 60,
+      "l2_regularization": 1.0,
+      "early_stopping": false,
+      "random_state": 20260101
+    },
+    "features": [
+      "wave_height_m",
+      "wave_height_over_length",
+      "wave_steepness",
+      "wave_period_s",
+      "wave_encounter_cos",
+      "wave_encounter_abs_sin",
+      "wind_speed_ms",
+      "gust_ms",
+      "wind_encounter_cos",
+      "visibility_m",
+      "current_speed_ms",
+      "cross_current_ms",
+      "security_level",
+      "in_restricted_passage",
+      "length_m",
+      "dwt_t",
+      "load_factor",
+      "speed_kn",
+      "missing_inputs"
+    ],
+    "monotonic": {
+      "wave_height_m": "increasing",
+      "wave_height_over_length": "increasing",
+      "wave_steepness": "increasing",
+      "wind_speed_ms": "increasing",
+      "gust_ms": "increasing",
+      "visibility_m": "decreasing",
+      "current_speed_ms": "increasing",
+      "cross_current_ms": "increasing",
+      "security_level": "increasing",
+      "in_restricted_passage": "increasing"
+    },
+    "data": {
+      "generator": "synthetic-voyages/1.0.0",
+      "seed": 20260101,
+      "split": "60/20/20 by vessel",
+      "train": {
+        "vessels": 1440,
+        "voyages": 4336,
+        "segments": 110080
+      },
+      "calibration": {
+        "vessels": 480,
+        "voyages": 1425,
+        "segments": 36716
+      },
+      "test": {
+        "vessels": 480,
+        "voyages": 1454,
+        "segments": 36782
+      }
+    },
+    "metrics": {
+      "units": "risk points (0-100)",
+      "segment": {
+        "model": {
+          "mae": 6.6221,
+          "rmse": 9.7687,
+          "bias": 0.1549,
+          "r2": 0.8564
+        },
+        "model_without_floors": {
+          "mae": 6.6097,
+          "rmse": 9.8427,
+          "bias": -0.0326,
+          "r2": 0.8543
+        },
+        "mean_of_training_data": {
+          "mae": 21.4962,
+          "rmse": 25.7961,
+          "bias": 0.8497,
+          "r2": -0.0011
+        },
+        "rule_table": {
+          "mae": 10.2129,
+          "rmse": 15.3244,
+          "bias": -7.7576,
+          "r2": 0.6467
+        },
+        "ridge_regression": {
+          "mae": 8.3481,
+          "rmse": 11.5663,
+          "bias": -0.3003,
+          "r2": 0.7987
+        },
+        "noise_free_generator_with_perfect_inputs": {
+          "mae": 3.5469,
+          "rmse": 4.8514,
+          "bias": -0.2477,
+          "r2": 0.9646
+        }
+      },
+      "segment_natural_conditions_only": {
+        "model": {
+          "mae": 6.3306,
+          "rmse": 9.2994,
+          "bias": 0.4286,
+          "r2": 0.7559
+        },
+        "model_without_floors": {
+          "mae": 6.3155,
+          "rmse": 9.3931,
+          "bias": 0.2017,
+          "r2": 0.7509
+        },
+        "mean_of_training_data": {
+          "mae": 18.0752,
+          "rmse": 20.6939,
+          "bias": 8.6015,
+          "r2": -0.2089
+        },
+        "rule_table": {
+          "mae": 8.1514,
+          "rmse": 12.6422,
+          "bias": -5.347,
+          "r2": 0.5488
+        },
+        "ridge_regression": {
+          "mae": 7.7014,
+          "rmse": 10.5037,
+          "bias": 0.5839,
+          "r2": 0.6886
+        },
+        "noise_free_generator_with_perfect_inputs": {
+          "mae": 3.492,
+          "rmse": 4.775,
+          "bias": -0.3461,
+          "r2": 0.9356
+        }
+      },
+      "segment_interval": {
+        "target": 0.9,
+        "coverage": 0.8965,
+        "mean_width": 26.266,
+        "by_missing_data": {
+          "complete": {
+            "n": 21513,
+            "coverage": 0.898,
+            "mean_width": 18.9214
+          },
+          "partial": {
+            "n": 13741,
+            "coverage": 0.8994,
+            "mean_width": 33.5906
+          },
+          "none": {
+            "n": 1528,
+            "coverage": 0.8488,
+            "mean_width": 63.803
+          }
+        }
+      },
+      "segment_interval_natural_conditions_only": {
+        "target": 0.9,
+        "coverage": 0.9012,
+        "mean_width": 26.077
+      },
+      "classification": {
+        "accuracy": 0.7612,
+        "rule_table_accuracy": 0.6835,
+        "high_or_severe_recall": 0.8395,
+        "high_or_severe_recall_natural_conditions_only": 0.7045,
+        "high_or_severe_recall_by_missing_data": {
+          "complete": 0.9179,
+          "partial": 0.766,
+          "none": 0.0
+        },
+        "high_or_severe_precision": 0.8783,
+        "confusion_rows_true_columns_predicted": {
+          "LOW": [
+            15635,
+            3997,
+            8,
+            0
+          ],
+          "MODERATE": [
+            1304,
+            6326,
+            982,
+            2
+          ],
+          "HIGH": [
+            88,
+            1094,
+            3185,
+            311
+          ],
+          "SEVERE": [
+            13,
+            174,
+            812,
+            2851
+          ]
+        }
+      },
+      "route": {
+        "mae": 7.1469,
+        "rmse": 11.3195,
+        "bias": -1.9236,
+        "r2": 0.8223
+      },
+      "route_interval": {
+        "target": 0.9,
+        "coverage": 0.9237,
+        "mean_width": 31.571,
+        "by_missing_data": {
+          "complete": {
+            "n": 924,
+            "coverage": 0.921,
+            "mean_width": 23.0449
+          },
+          "partial": {
+            "n": 471,
+            "coverage": 0.9278,
+            "mean_width": 40.8243
+          },
+          "none": {
+            "n": 59,
+            "coverage": 0.9322,
+            "mean_width": 91.2279
+          }
+        }
+      }
+    },
+    "calibration": {
+      "segment_offsets": [
+        0.01942,
+        1.10421,
+        6.19873
+      ],
+      "route_offsets": [
+        -1.39675,
+        -1.1807,
+        16.13784
+      ]
+    },
+    "artifact": {
+      "file": "risk.skops",
+      "sha256": "f380e111fc1a04192f4ba0443f79f545ee29d16cfaf03d7694181523c16863a9",
+      "bytes": 378636
+    }
+  },
+  "fuel": {
+    "name": "voyageiq-segment-fuel",
+    "version": "1.0.0",
+    "training_data": "SYNTHETIC",
+    "validated": false,
+    "trained_at": "2027-01-02T06:18:08Z",
+    "notice": "Trained on SYNTHETIC data generated from physics and engineering assumptions. Not validated against real voyages. Decision support only; the master decides.",
+    "target": "log(daily fuel / cube-law daily fuel)",
+    "algorithm": "scikit-learn HistGradientBoostingRegressor: squared error for the value. Interval: 5 % and 95 % quantile-loss trees (without monotonic constraints) plus conformal offsets",
+    "parameters": {
+      "max_iter": 160,
+      "learning_rate": 0.08,
+      "max_leaf_nodes": 24,
+      "min_samples_leaf": 60,
+      "l2_regularization": 1.0,
+      "early_stopping": false,
+      "random_state": 20260101
+    },
+    "features": [
+      "wave_height_m",
+      "head_sea_h2",
+      "wave_encounter_cos",
+      "wave_period_s",
+      "headwind_ms",
+      "crosswind_ms",
+      "load_factor",
+      "speed_kn",
+      "speed_ratio",
+      "cube_law_tpd",
+      "length_m",
+      "beam_m",
+      "dwt_t",
+      "vessel_type",
+      "missing_inputs"
+    ],
+    "monotonic": {
+      "wave_height_m": "increasing",
+      "head_sea_h2": "increasing",
+      "headwind_ms": "increasing",
+      "load_factor": "increasing"
+    },
+    "data": {
+      "generator": "synthetic-voyages/1.0.0",
+      "seed": 20260101,
+      "split": "60/20/20 by vessel",
+      "train": {
+        "vessels": 1440,
+        "voyages": 4336,
+        "segments": 110080
+      },
+      "calibration": {
+        "vessels": 480,
+        "voyages": 1425,
+        "segments": 36716
+      },
+      "test": {
+        "vessels": 480,
+        "voyages": 1454,
+        "segments": 36782
+      }
+    },
+    "metrics": {
+      "units": "multiplier over the cube law (segment), relative error of tonnes (route)",
+      "segment": {
+        "model": {
+          "mae": 0.1077,
+          "rmse": 0.1908,
+          "bias": -0.01,
+          "r2": 0.7792
+        },
+        "cube_law": {
+          "mae": 0.2182,
+          "rmse": 0.4071,
+          "bias": -0.031,
+          "r2": -0.0058
+        },
+        "cube_law_times_training_mean": {
+          "mae": 0.2286,
+          "rmse": 0.4065,
+          "bias": 0.0205,
+          "r2": -0.0025
+        },
+        "cube_law_times_ridge_regression": {
+          "mae": 0.1398,
+          "rmse": 0.2747,
+          "bias": -0.013,
+          "r2": 0.542
+        }
+      },
+      "segment_natural_conditions_only": {
+        "model": {
+          "mae": 0.0976,
+          "rmse": 0.1527,
+          "bias": -0.0041,
+          "r2": 0.7027
+        },
+        "cube_law": {
+          "mae": 0.1812,
+          "rmse": 0.2804,
+          "bias": 0.0148,
+          "r2": -0.0028
+        },
+        "cube_law_times_training_mean": {
+          "mae": 0.1947,
+          "rmse": 0.2877,
+          "bias": 0.0662,
+          "r2": -0.0558
+        },
+        "cube_law_times_ridge_regression": {
+          "mae": 0.1166,
+          "rmse": 0.1848,
+          "bias": -0.0032,
+          "r2": 0.5643
+        }
+      },
+      "segment_interval": {
+        "target": 0.9,
+        "coverage": 0.9,
+        "mean_width": 0.4301,
+        "by_missing_data": {
+          "complete": {
+            "n": 22150,
+            "coverage": 0.8976,
+            "mean_width": 0.353
+          },
+          "partial": {
+            "n": 13795,
+            "coverage": 0.9015,
+            "mean_width": 0.5263
+          },
+          "none": {
+            "n": 837,
+            "coverage": 0.9379,
+            "mean_width": 0.8827
+          }
+        }
+      },
+      "segment_interval_natural_conditions_only": {
+        "target": 0.9,
+        "coverage": 0.9042,
+        "mean_width": 0.3982
+      },
+      "route_total_fuel_mape": {
+        "model": 0.0875,
+        "cube_law": 0.1871,
+        "cube_law_times_training_mean": 0.2036
+      },
+      "route_interval_relative_to_actual": {
+        "target": 0.9,
+        "coverage": 0.892,
+        "mean_width": 0.3727,
+        "by_missing_data": {
+          "complete": {
+            "n": 987,
+            "coverage": 0.8956,
+            "mean_width": 0.3017
+          },
+          "partial": {
+            "n": 407,
+            "coverage": 0.8722,
+            "mean_width": 0.4763
+          },
+          "none": {
+            "n": 60,
+            "coverage": 0.9667,
+            "mean_width": 0.8392
+          }
+        }
+      }
+    },
+    "calibration": {
+      "segment_offsets": [
+        0.02357,
+        0.03386,
+        0.04944
+      ],
+      "route_offsets": [
+        -0.032,
+        -0.05214,
+        -0.04908
+      ]
+    },
+    "artifact": {
+      "file": "fuel.skops",
+      "sha256": "4ae80c230282e1a7bd5786f68f49f2e871af8193a1011502fdaa9ab127782b85",
+      "bytes": 1129842
+    }
+  },
+  "training_range": {
+    "dwt_t": [
+      1000.0,
+      320000.0
+    ],
+    "length_m": [
+      60.0,
+      400.0
+    ],
+    "beam_m": [
+      10.0,
+      65.0
+    ],
+    "speed_kn": [
+      5.0,
+      26.0
+    ],
+    "wave_height_m": [
+      0.0,
+      14.0
+    ],
+    "wave_period_s": [
+      2.0,
+      20.0
+    ],
+    "wind_speed_ms": [
+      0.0,
+      40.0
+    ],
+    "wind_gust_ms": [
+      0.0,
+      55.0
+    ],
+    "current_speed_ms": [
+      0.0,
+      3.0
+    ],
+    "visibility_m": [
+      50.0,
+      50000.0
+    ]
+  },
+  "limits": [
+    "All training, calibration and test data is synthetic. The metrics only show how well the model recovers the generator.",
+    "No metric here says anything about accuracy on real ships. Real errors are unknown and may be much larger.",
+    "The intervals cover 90 % of synthetic outcomes. They are not 90 % intervals for real voyages.",
+    "The 0-100 risk score is an engineering index, not a probability of an accident, loss or attack.",
+    "The risk curves, weights, security steps and missing-data shares are judgement, not published values.",
+    "Position and month are accepted but not used: the generator has no geography or season, so using them would only add made-up patterns. With no weather data, a monsoon crossing and a calm-season crossing get the same score.",
+    "Ice, tropical cyclone tracks, depth, traffic, cargo, stability, parametric rolling and crew factors are not modelled.",
+    "Fuel needs the vessel's own reference speed and consumption. Without them no fuel figure is given.",
+    "The vessel is assumed to hold its speed through water. Voluntary slowing in heavy weather is not modelled.",
+    "Synthetic voyages have 6-45 segments. Route intervals for much longer routes were not measured."
+  ],
+  "prediction_digest": "8d49f8ac047be087a44b8ecf316d629e1ca87992312fd095dcdba4f5190d3e92",
+  "environment": {
+    "python": "3.12.16",
+    "scikit_learn": "1.10.0",
+    "numpy": "2.6.0"
+  }
+}

@@ -1,0 +1,7 @@
+# Runtime dependencies (top level). Lock: uv pip compile requirements.in -o requirements.txt --python-version 3.12
+fastapi>=0.115
+uvicorn>=0.30
+pydantic>=2.8
+numpy>=2.0
+scikit-learn>=1.5
+skops>=0.11

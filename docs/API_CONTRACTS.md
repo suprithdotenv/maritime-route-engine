@@ -132,4 +132,15 @@ Limits: ≤5 routes, ≤500 segments each.
 Wind and wave directions are where they come FROM; current direction is where it flows TO.
 Classification: <25 LOW, <50 MODERATE, <75 HIGH, otherwise SEVERE. Route risk is exposure-aware: dominated by the worst
 segments, not the plain mean, so a short severe stretch is not averaged away.
+Semantics
+- Fuel needs the vessel's reference speed and consumption, and a speed within 0.5–1.3× of the reference. Otherwise
+  `value_t`, `low_t`, `high_t` and segment values are `null` with `method:"not_estimated"`; normally
+  `method:"ml_multiplier_on_cube_law"`. CO₂ is computed by the platform from the fuel type.
+- `speed_kn` is speed through water. Unknown fields, duplicate candidate ids and duplicate segment indexes give 400.
+- `contributions` add up to the segment score; the last entry is always `calm_reference`.
+- `data_coverage` is the distance-weighted share of weather and ocean inputs present (security excluded).
+- **Missing weather hides danger**: a segment without wave height and wind is at least MODERATE, and its upper bound is
+  wide. The platform must never let a route rank better because its weather is missing: compare candidates on the upper
+  risk bound when their coverage differs materially, show coverage, and lower the confidence.
+
 `GET /v1/live`, `GET /v1/health` (503 until models are loaded), `GET /v1/models` (model cards with metrics).
