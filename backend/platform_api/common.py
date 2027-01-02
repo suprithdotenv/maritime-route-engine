@@ -48,9 +48,9 @@ class Body(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _storable_text(cls, data):
-        for k, v in data.items() if isinstance(data, dict) else ():
+        for v in data.values() if isinstance(data, dict) else ():
             if isinstance(v, str) and ("\x00" in v or any("\ud800" <= c <= "\udfff" for c in v)):
-                raise ValueError(f"{k} contains characters that are not allowed")
+                raise ValueError("text contains characters that are not allowed")
         return data
 
 

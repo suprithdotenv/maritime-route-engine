@@ -257,14 +257,15 @@ def test_stopping_does_not_close_the_delay_alert(api, trip):
 def test_times_run_from_the_report_and_not_before_departure(api, trip):
     def eta(vid):
         return datetime.fromisoformat(api("POST", f"/voyages/{vid}/monitor")["eta"])
-    past = (datetime.now(timezone.utc) - timedelta(hours=20)).isoformat()
-    vid, _ = trip.active("long", departureTime=past)
-    report(api, vid, 70, 5)
-    fresh = eta(vid)
-    vid, _ = trip.active("long", departureTime=past)
-    report(api, vid, 70, 5, ago_h=5.9)
-    # Departure lies in the past, but the voyage was started only now, so time still runs from the start.
-    assert abs(eta(vid) - fresh) < timedelta(minutes=5)
+    # Seen under way: the report's time counts, whether Start was pressed late or the vessel left early.
+    for hours in (-20, 40):
+        vid, _ = trip.active("long", departureTime=(datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat())
+        report(api, vid, 70, 5)
+        fresh = eta(vid)
+        assert fresh - datetime.now(timezone.utc) < timedelta(days=6)
+        vid, _ = trip.active("long", departureTime=(datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat())
+        report(api, vid, 70, 5, ago_h=5.9)
+        assert abs(fresh - eta(vid) - timedelta(hours=5.9)) < timedelta(minutes=5)
     vid, plan = trip.active("long", departureTime=(datetime.now(timezone.utc) + timedelta(hours=40)).isoformat())
     report(api, vid, 72.8, 18.9, speed=14)
     planned = datetime.fromisoformat(next(c for c in plan["candidates"] if c["id"] == "long")["eta"])
@@ -283,6 +284,29 @@ def test_position_age_counts_towards_arrival(app, api, trip):
         s.scalar(select(Position)).reported_at -= timedelta(hours=5)
     old = datetime.fromisoformat(api("POST", f"/voyages/{vid}/monitor")["eta"])
     assert timedelta(hours=4.9) < now_ - old < timedelta(hours=5.1)
+
+
+def test_wind_alert_keeps_the_unresolved_wave_condition(api, trip, stub):
+    api("PUT", "/vessels/" + trip.vessel["id"], {**VESSEL, "maxWaveHeightM": None})
+    vid, _ = trip.active("long")
+    for wave, wind in ((4.6, 6), (None, 30), (None, 8)):
+        stub.wave, stub.wind = wave, wind
+        api("POST", f"/voyages/{vid}/monitor")
+    assert ("WEATHER", "WARNING") in unresolved(api, vid)
+    stub.wave = 1.5
+    api("POST", f"/voyages/{vid}/monitor")
+    assert unresolved(api, vid) == []
+
+
+def test_speed_is_derived_from_two_reports(api, trip):
+    vid, _ = trip.active("long")
+    report(api, vid, 70, 5, speed=3)
+    api("POST", f"/voyages/{vid}/monitor")
+    assert ("ETA", "CRITICAL") in unresolved(api, vid)
+    vid, _ = trip.active("long")
+    report(api, vid, 70, 5, ago_h=4, speed=3)
+    report(api, vid, 69.2, 4.6, speed=None)       # about 54 nm in 4 h
+    assert api("POST", f"/voyages/{vid}/monitor") and unresolved(api, vid) == []
 
 
 def test_early_start(api, trip):

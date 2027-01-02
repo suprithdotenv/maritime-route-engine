@@ -9,8 +9,9 @@ from platform_api import areas, clients
 from platform_api.clients import MlService, RouteEngine, Unavailable
 from platform_api.common import ApiError, SlidingWindow, ip_key
 from platform_api.conditions import coverage, map_conditions
+from platform_api.db import Alert
 from platform_api.geometry import Route, split_antimeridian
-from platform_api.monitoring import State, evaluate, is_clear, observed, off_route
+from platform_api.monitoring import State, evaluate, held_baseline, is_clear, observed, off_route
 
 T = datetime(2027, 1, 2, tzinfo=timezone.utc)
 
@@ -156,3 +157,10 @@ def test_limits():
     assert x.value.status == 429 and 0 < x.value.retry_after <= 61
     assert ip_key("2001:db8::1") == ip_key("2001:db8::ffff") != ip_key("2001:db8:0:1::1")
     assert ip_key("::ffff:1.2.3.4") == ip_key("1.2.3.4") == "1.2.3.4"
+
+
+def test_a_slowly_rising_sea_is_measured_from_the_first_alert():
+    clear = evaluate(state(wave_m=6), state(wave_m=None), state(wave_m=3), None)[0].clear
+    alert = Alert(type="WEATHER", clear=clear)
+    f = evaluate(state(wave_m=8.9), state(wave_m=None), held_baseline([alert], state(wave_m=6), T), None)[0]
+    assert f.magnitude == pytest.approx(5.9 / 1.5) and "had 3.0 m" in f.message

@@ -21,6 +21,7 @@ ETA_WARNING_H, ETA_CRITICAL_H = 6, 24
 OFF_ROUTE_NM, FAR_OFF_ROUTE_NM = 25, 100
 ATTR = {"wave": "wave_m", "wind": "wind_ms"}
 REPORT_FRESH = timedelta(hours=6)       # an older report is carried along the route and marked ESTIMATED
+SAILED_NM = 10                          # a moving vessel this far along the route has left, whatever the plan says
 MIN_USABLE_SPEED_KN = 3                 # slower reports (drifting) say nothing about the rest of the voyage
 SEVERITY = ("INFO", "WARNING", "CRITICAL")
 TYPES = ("WEATHER", "RISK", "SECURITY", "ETA", "OFF_ROUTE", "DATA")
@@ -52,7 +53,7 @@ class Finding(NamedTuple):
 # ------------------------------------------------------------------- alert rules
 def evaluate(current: State, plan: State, previous: State | None, limit: float | None) -> list[Finding]:
     """The baseline is the plan for the route still ahead, so a slow deterioration is noticed; values the plan lacked
-    fall back to the previous check."""
+    fall back to `previous`: the baseline of an open alert, or else the last check."""
     def base(attr):
         v = getattr(plan, attr)
         return v if v is not None else getattr(previous, attr, None)
@@ -125,6 +126,16 @@ def is_clear(clear: dict | None, seen: dict) -> bool:
         for k, v in clear.items())
 
 
+def held_baseline(alerts: list[Alert], before: State | None, eta: datetime) -> State | None:
+    """The last check, with the baselines that open alerts were raised against: those must not drift upwards."""
+    held = {}
+    for a in alerts:
+        for key, back in (("wave_m", WAVE_RISE_M - 0.3), ("wind_ms", WIND_RISE_MS - 1), ("risk", RISK_RISE - 3)):
+            if a.type in ("WEATHER", "RISK") and key in (a.clear or {}):
+                held[key] = a.clear[key] - back
+    return (before or State(None, None, None, None, 0, eta))._replace(**held) if held else before
+
+
 def off_route(nm: float) -> list[Finding]:
     return [] if nm < OFF_ROUTE_NM else [Finding(
         "OFF_ROUTE", "CRITICAL" if nm >= FAR_OFF_ROUTE_NM else "WARNING", "Vessel is off the planned route",
@@ -164,6 +175,12 @@ def apply_findings(s, voyage_id: str, findings: list[Finding], seen: dict, at: d
             worse = f and (rise > 0 or (rise == 0 and f.magnitude >= (current.magnitude or 0) + 1))
             if not cleared and not worse:
                 continue
+            if f and not cleared:       # what the old alert still waits for, and this check could not see
+                waiting = {k: v for k, v in (current.clear or {}).items()
+                           if k not in f.clear and not is_clear({k: v}, seen)}
+                if waiting:
+                    f = f._replace(clear={**f.clear, **waiting},
+                                   message=f"{f.message} Not yet resolved: {current.title[0].lower()}{current.title[1:]}.")
             current.resolved_at = at
             s.flush()
         if f:
@@ -205,12 +222,17 @@ class Monitor:
             plan = s.get(Plan, v.selected_plan_id)
             candidate = next(c for c in plan.document["candidates"] if c["id"] == v.selected_candidate_id)
             inputs = plan.inputs
-            last = s.scalar(select(Position).where(Position.voyage_id == v.id)
-                            .order_by(Position.reported_at.desc(), Position.created_at.desc()).limit(1))
+            last, *older = [*s.scalars(select(Position).where(Position.voyage_id == v.id).order_by(
+                Position.reported_at.desc(), Position.created_at.desc()).limit(2)), None][:2]
+            open_alerts = s.scalars(select(Alert).where(Alert.voyage_id == v.id, Alert.resolved_at.is_(None))).all()
             prev = s.scalar(select(Snapshot).where(Snapshot.voyage_id == v.id).order_by(Snapshot.at.desc()).limit(1))
             departed = max(v.started_at, parse(v.input["departureTime"]))
-            last_speed = last.speed_kn if last and (last.speed_kn or 0) >= MIN_USABLE_SPEED_KN else None
         route, speed = Route(candidate["coordinates"]), inputs["speedKn"]
+        made_good = _speed(route, last, older[0] if older else None)
+        last_speed = made_good if (made_good or 0) >= MIN_USABLE_SPEED_KN else None
+        stopped = made_good is not None and last_speed is None
+        if last and not stopped and route.project([last.lon, last.lat])[0] > SAILED_NM:
+            departed = min(departed, last.reported_at)      # seen under way: it left earlier than recorded
         point, along, reported = _fix(route, last_speed or speed, last, departed, at)
         ahead = [point] if reported else []
         ahead += route.slice(along, route.length_nm) if route.length_nm - along > 0.1 else [route.points[-1]]
@@ -225,7 +247,6 @@ class Monitor:
         else:
             # Time runs from the report, whose position is used, unless the vessel was stopped; never from before the
             # departure.
-            stopped = reported and last.speed_kn is not None and last_speed is None
             under_way = max(last.reported_at if reported and not stopped else at, departed)
             ev = self.evaluator.evaluate([("remaining", ahead)], inputs["vessel"], inputs["loadFactor"], speed, under_way,
                                          client_ip, time.monotonic())
@@ -239,7 +260,8 @@ class Monitor:
             p = prev.document if prev else None
             before = State(p["maxWaveHeightM"], p["maxWindSpeedMs"], p["riskScore"], None, 0, parse(p["eta"])) \
                 if p and p["sources"] else None
-            findings = evaluate(state, planned, before, inputs["vessel"]["maxWaveHeightM"])
+            findings = evaluate(state, planned, held_baseline(open_alerts, before, planned.eta),
+                                inputs["vessel"]["maxWaveHeightM"])
             seen = observed(state, reported, last_speed is not None)
             doc |= {"remainingNm": r["distanceNm"], "riskScore": state.risk, "maxWaveHeightM": state.wave_m,
                     "maxWindSpeedMs": state.wind_ms, "fuelRemainingT": r["fuel"] and r["fuel"]["valueT"],
@@ -260,6 +282,17 @@ def _active(s, owner: str, voyage_id: str, lock: bool = False) -> Voyage:
     if v.status != "ACTIVE":
         raise invalid_state(f"Only an active voyage can be monitored. This one is {v.status}.", status=v.status)
     return v
+
+
+def _speed(route: Route, last: Position | None, older: Position | None) -> float | None:
+    """The reported speed, or else the speed along the route between the last two reports."""
+    if last is None or last.speed_kn is not None:
+        return last and last.speed_kn
+    hours = (last.reported_at - older.reported_at).total_seconds() / 3600 if older else 0
+    if not 1 <= hours <= 48:
+        return None
+    a, b = (route.project([x.lon, x.lat])[0] for x in (older, last))
+    return max(0.0, b - a) / hours
 
 
 def _fix(route: Route, speed: float, last: Position | None, departed: datetime, at: datetime):
