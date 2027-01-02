@@ -25,6 +25,12 @@ services:
       REAL_IP_FROM: 172.31.250.10/32      # only Caddy's X-Forwarded-For is trusted
     networks: [default, edge]
 
+  platform:
+    image: ${VOYAGEIQ_PLATFORM_IMAGE:-ghcr.io/suprithdotenv/voyageiq-platform:latest}
+
+  ml:
+    image: ${VOYAGEIQ_ML_IMAGE:-ghcr.io/suprithdotenv/voyageiq-ml:latest}
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
